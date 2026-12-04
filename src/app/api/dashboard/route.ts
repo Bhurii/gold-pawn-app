@@ -22,7 +22,10 @@ export async function GET(request: NextRequest) {
     const supabase = createAdminClient()
     let activePawnsQuery = supabase.from('pawns').select('amount, tx_status').eq('status', 'active')
     let pendingPawnCountQuery = supabase.from('pawns').select('*', { count: 'exact', head: true }).eq('status', 'active').eq('tx_status', 'pending_transfer')
-    let pendingRedeemCountQuery = supabase.from('redemptions').select('*', { count: 'exact', head: true }).eq('status', 'pending_confirm')
+    const pendingRedeemCountQuery = supabase
+      .from('redemptions')
+      .select(ownerScope === 'all' ? 'id' : 'id, pawns!inner(fund_owner)', { count: 'exact', head: true })
+      .eq('status', 'pending_confirm')
     let loansQuery = supabase.from('loans').select('id, remaining_principal').eq('status', 'active')
     let interestsQuery = supabase.from('interest_payments').select('amount, pawns!inner(fund_owner)').gte('payment_date', firstDay)
     let redemptionsQuery = supabase.from('redemptions').select('interest_last, pawns!inner(fund_owner)').gte('redeem_date', firstDay)
@@ -30,7 +33,6 @@ export async function GET(request: NextRequest) {
 
     activePawnsQuery = applyFundScopeFilter(activePawnsQuery, ownerScope)
     pendingPawnCountQuery = applyFundScopeFilter(pendingPawnCountQuery, ownerScope)
-    pendingRedeemCountQuery = ownerScope === 'all' ? pendingRedeemCountQuery : pendingRedeemCountQuery.eq('pawns.fund_owner', ownerScope)
     loansQuery = applyFundScopeFilter(loansQuery, ownerScope)
     interestsQuery = ownerScope === 'all' ? interestsQuery : interestsQuery.eq('pawns.fund_owner', ownerScope)
     redemptionsQuery = ownerScope === 'all' ? redemptionsQuery : redemptionsQuery.eq('pawns.fund_owner', ownerScope)
@@ -48,7 +50,7 @@ export async function GET(request: NextRequest) {
     ] = await Promise.all([
       activePawnsQuery,
       pendingPawnCountQuery,
-      pendingRedeemCountQuery,
+      ownerScope === 'all' ? pendingRedeemCountQuery : pendingRedeemCountQuery.eq('pawns.fund_owner', ownerScope),
       loansQuery,
       interestsQuery,
       redemptionsQuery,
