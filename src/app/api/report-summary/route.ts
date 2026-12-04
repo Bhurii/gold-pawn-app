@@ -36,6 +36,16 @@ function getMonthRange(year: number, month: number | 'all') {
   }
 }
 
+function getStoredDateRanges(year: number, month: number | 'all') {
+  return [getMonthRange(year, month), getMonthRange(year + 543, month), getMonthRange(year + 1086, month)]
+}
+
+function dateRangesFilter(column: string, ranges: Array<{ firstDay: string; lastDay: string }>) {
+  return ranges
+    .map((range) => `and(${column}.gte.${range.firstDay},${column}.lte.${range.lastDay})`)
+    .join(',')
+}
+
 export async function GET(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
@@ -50,57 +60,50 @@ export async function GET(request: NextRequest) {
 
   const ownerScope = resolveFundScope(user, url.searchParams.get('owner_scope'))
   const selectedMonth = parseMonth(url.searchParams.get('month'))
-  const summaryRange = getMonthRange(year, 'all')
-  const detailRange = getMonthRange(year, selectedMonth)
+  const summaryRanges = getStoredDateRanges(year, 'all')
+  const detailRanges = getStoredDateRanges(year, selectedMonth)
 
-  const summaryCacheKey = `api:report-summary:annual:${ownerScope}:${year}`
-  const data = await getOrSetMemoryCache(`api:report-summary:v2:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
+  const summaryCacheKey = `api:report-summary:annual:v3:${ownerScope}:${year}`
+  const data = await getOrSetMemoryCache(`api:report-summary:v4:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
     const supabase = createAdminClient()
 
     let interestsSummaryQuery = supabase
       .from('interest_payments')
       .select('amount, payment_date, pawns!inner(fund_owner)')
-      .gte('payment_date', summaryRange.firstDay)
-      .lte('payment_date', summaryRange.lastDay)
+      .or(dateRangesFilter('payment_date', summaryRanges))
 
     let redemptionsSummaryQuery = supabase
       .from('redemptions')
       .select('interest_last, redeem_date, pawns!inner(fund_owner)')
-      .gte('redeem_date', summaryRange.firstDay)
-      .lte('redeem_date', summaryRange.lastDay)
+      .or(dateRangesFilter('redeem_date', summaryRanges))
 
     let loanTxSummaryQuery = supabase
       .from('loan_transactions')
       .select('amount, transaction_date, loans!inner(fund_owner)')
       .eq('type', 'interest')
-      .gte('transaction_date', summaryRange.firstDay)
-      .lte('transaction_date', summaryRange.lastDay)
+      .or(dateRangesFilter('transaction_date', summaryRanges))
 
     let interestDetailsQuery = supabase
       .from('interest_payments')
       .select('amount, payment_date, pawns!inner(ticket_no, fund_owner)')
-      .gte('payment_date', detailRange.firstDay)
-      .lte('payment_date', detailRange.lastDay)
+      .or(dateRangesFilter('payment_date', detailRanges))
 
     let redemptionDetailsQuery = supabase
       .from('redemptions')
       .select('interest_last, redeem_date, pawns!inner(ticket_no, fund_owner)')
-      .gte('redeem_date', detailRange.firstDay)
-      .lte('redeem_date', detailRange.lastDay)
+      .or(dateRangesFilter('redeem_date', detailRanges))
 
     let loanDetailsQuery = supabase
       .from('loan_transactions')
       .select('amount, transaction_date, loans!inner(borrower_name, fund_owner)')
       .eq('type', 'interest')
-      .gte('transaction_date', detailRange.firstDay)
-      .lte('transaction_date', detailRange.lastDay)
+      .or(dateRangesFilter('transaction_date', detailRanges))
 
     let newPawnsQuery = supabase
       .from('pawns')
       .select('ticket_no, pawn_date, amount')
       .is('renewed_from_id', null)
-      .gte('pawn_date', detailRange.firstDay)
-      .lte('pawn_date', detailRange.lastDay)
+      .or(dateRangesFilter('pawn_date', detailRanges))
 
     let pawnsQuery = supabase.from('pawns').select('amount').eq('status', 'active').eq('tx_status', 'active')
     let loansQuery = supabase.from('loans').select('remaining_principal').eq('status', 'active')

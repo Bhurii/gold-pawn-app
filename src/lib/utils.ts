@@ -1,5 +1,12 @@
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const THAI_YEAR_THRESHOLD = 2500
+const DOUBLE_BUDDHIST_OFFSET_THRESHOLD = 3000
+
+function normalizeStoredYear(year: number) {
+  if (year >= DOUBLE_BUDDHIST_OFFSET_THRESHOLD) return year - 1086
+  if (year >= THAI_YEAR_THRESHOLD) return year - 543
+  return year
+}
 
 export function getBangkokDateInputValue(date = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -35,14 +42,14 @@ function parseDateParts(dateStr: string) {
 }
 
 function toBuddhistYear(year: number) {
-  return year >= THAI_YEAR_THRESHOLD ? year : year + 543
+  return normalizeStoredYear(year) + 543
 }
 
 export function toGregorianDateInput(dateStr: string): string {
   const parts = parseDateParts(dateStr)
   if (!parts) return ''
 
-  const year = parts.year >= THAI_YEAR_THRESHOLD ? parts.year - 543 : parts.year
+  const year = normalizeStoredYear(parts.year)
   if (year < 1) return ''
   const normalized = new Date(0)
   normalized.setFullYear(year, parts.month - 1, parts.day)

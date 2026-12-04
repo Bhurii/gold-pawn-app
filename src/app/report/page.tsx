@@ -39,7 +39,7 @@ type ReportCache = ReportPayload & {
 }
 
 type SelectedPeriod = number | 'all'
-const REPORT_CACHE_VERSION = 'v3'
+const REPORT_CACHE_VERSION = 'v4'
 
 function getReportCacheKey(year: number, scope: string, period: SelectedPeriod) {
   return `report:${REPORT_CACHE_VERSION}:${scope}:${year}:${period === 'all' ? 'all' : period}`
@@ -63,11 +63,8 @@ export default function Report() {
   const [report, setReport] = useState<ReportPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [expandedDetails, setExpandedDetails] = useState({ context: '', pawn: false, loan: false, newPawns: false })
-  const reportContext = `${selectedYear}:${ownerScope}:${selectedPeriod}`
-  const expandPawn = expandedDetails.context === reportContext && expandedDetails.pawn
-  const expandLoan = expandedDetails.context === reportContext && expandedDetails.loan
-  const expandNewPawns = expandedDetails.context === reportContext && expandedDetails.newPawns
+  const [expandPawn, setExpandPawn] = useState(false)
+  const [expandLoan, setExpandLoan] = useState(false)
 
   const availableYears = useMemo(() => {
     const firstSupportedYear = 2024
@@ -131,15 +128,6 @@ export default function Report() {
     })
     return () => { active = false }
   }, [loadYearData, ownerScope, readFromCache, selectedPeriod, selectedYear])
-
-  function toggleExpanded(section: 'pawn' | 'loan' | 'newPawns') {
-    setExpandedDetails((current) => {
-      const state = current.context === reportContext
-        ? current
-        : { context: reportContext, pawn: false, loan: false, newPawns: false }
-      return { ...state, [section]: !state[section] }
-    })
-  }
 
   const safeReport = report || {
     budget: 0,
@@ -270,7 +258,9 @@ export default function Report() {
       ) : (
         <>
           {loadError && <div role="alert" className="card" style={{ marginBottom: 12 }}>{loadError}</div>}
-          <div className="panel-gold" style={{ padding: 20, marginBottom: 14 }}>
+          <details style={{ marginBottom: 14 }}>
+            <summary style={{ listStyle: 'none', cursor: 'pointer' }}>
+          <div className="panel-gold" style={{ padding: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>📈 รายได้รวม {periodLabel}</div>
             <div style={{ fontSize: 36, fontWeight: 800, color: 'var(--gold)', marginBottom: 4 }}>฿{fmt(totalInterest)}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
@@ -284,25 +274,20 @@ export default function Report() {
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
-              <button
-                type="button"
-                aria-expanded={expandNewPawns}
-                aria-controls="new-pawn-details"
-                onClick={() => toggleExpanded('newPawns')}
-                style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', textAlign: 'center', color: 'inherit', cursor: 'pointer', font: 'inherit' }}
-              >
+              <div style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', textAlign: 'center', color: 'inherit', font: 'inherit' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>{newPawnsLabel}</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>{safeReport.newPawnsCount} รายการ</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{expandNewPawns ? 'ซ่อนรายการ' : 'แตะเพื่อดูใบจำนำ'}</div>
-              </button>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>แตะเพื่อดูใบจำนำ</div>
+              </div>
               <div style={{ background: 'rgba(255,255,255,0.07)', borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>ยอดรับจำนำใหม่</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>฿{fmt(safeReport.newPawnsAmount)}</div>
               </div>
             </div>
           </div>
+            </summary>
 
-          <div id="new-pawn-details" className="card" hidden={!expandNewPawns} style={{ marginBottom: 14 }}>
+          <div id="new-pawn-details" className="card">
               <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{newPawnsLabel}</div>
               {safeReport.newPawnDetails.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>ไม่มีรายการรับจำนำใหม่ในช่วงนี้</div>
@@ -326,9 +311,10 @@ export default function Report() {
                 </div>
               )}
           </div>
+          </details>
 
           <div className="card" style={{ marginBottom: 12 }}>
-            <div onClick={() => toggleExpanded('pawn')} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+            <div onClick={() => setExpandPawn((expanded) => !expanded)} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
               <span style={{ fontSize: 28 }}>🥚</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>ดอกจากจำนำทอง</div>
@@ -360,7 +346,7 @@ export default function Report() {
           </div>
 
           <div className="card" style={{ marginBottom: 12 }}>
-            <div onClick={() => toggleExpanded('loan')} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+            <div onClick={() => setExpandLoan((expanded) => !expanded)} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
               <span style={{ fontSize: 28 }}>🍊</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>ดอกจากสินเชื่อ</div>
