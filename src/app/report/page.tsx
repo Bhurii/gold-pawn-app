@@ -55,6 +55,7 @@ export default function Report() {
   })
   const [report, setReport] = useState<ReportPayload | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [expandPawn, setExpandPawn] = useState(false)
   const [expandLoan, setExpandLoan] = useState(false)
 
@@ -87,6 +88,7 @@ export default function Report() {
   }, [selectedYear, ownerScope, selectedPeriod])
 
   async function loadYearData(year: number, scope: 'all' | FundOwnerKey, period: SelectedPeriod) {
+    setLoadError('')
     setLoading((current) => (report ? current : true))
     try {
       const monthParam = period === 'all' ? 'all' : String(period)
@@ -101,6 +103,8 @@ export default function Report() {
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem(getCacheKey(year, scope, period), JSON.stringify({ ...nextReport, savedAt: Date.now() } satisfies ReportCache))
       }
+    } catch {
+      setLoadError('โหลดรายงานไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง')
     } finally {
       setLoading(false)
     }
@@ -245,8 +249,14 @@ export default function Report() {
 
       {loading ? (
         <div style={{ textAlign: 'center', color: 'var(--gold)', padding: 40, fontSize: 18 }}>กำลังโหลด...</div>
+      ) : loadError && !report ? (
+        <div role="alert" className="card" style={{ marginTop: 12 }}>
+          <div style={{ marginBottom: 12 }}>{loadError}</div>
+          <button className="btn-primary" onClick={() => void loadYearData(selectedYear, ownerScope, selectedPeriod)}>ลองอีกครั้ง</button>
+        </div>
       ) : (
         <>
+          {loadError && <div role="alert" className="card" style={{ marginBottom: 12 }}>{loadError}</div>}
           <div className="panel-gold" style={{ padding: 20, marginBottom: 14 }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>📈 รายได้รวม {periodLabel}</div>
             <div style={{ fontSize: 36, fontWeight: 800, color: 'var(--gold)', marginBottom: 4 }}>฿{fmt(totalInterest)}</div>

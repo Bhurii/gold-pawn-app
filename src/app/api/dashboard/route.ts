@@ -36,13 +36,13 @@ export async function GET(request: NextRequest) {
     loanTxQuery = ownerScope === 'all' ? loanTxQuery : loanTxQuery.eq('loans.fund_owner', ownerScope)
 
     const [
-      { data: pawns },
-      { count: pendingPawnsCount },
-      { count: pendingRedeemsCount },
-      { data: loans },
-      { data: interests },
-      { data: redemptions },
-      { data: loanTxns },
+      pawnsResult,
+      pendingPawnsResult,
+      pendingRedeemsResult,
+      loansResult,
+      interestsResult,
+      redemptionsResult,
+      loanTxnsResult,
       budgets,
     ] = await Promise.all([
       activePawnsQuery,
@@ -54,6 +54,26 @@ export async function GET(request: NextRequest) {
       loanTxQuery,
       loadBudgetState(),
     ])
+
+    const queryError = [
+      pawnsResult.error,
+      pendingPawnsResult.error,
+      pendingRedeemsResult.error,
+      loansResult.error,
+      interestsResult.error,
+      redemptionsResult.error,
+      loanTxnsResult.error,
+    ].find(Boolean)
+
+    if (queryError) throw queryError
+
+    const pawns = pawnsResult.data
+    const pendingPawnsCount = pendingPawnsResult.count
+    const pendingRedeemsCount = pendingRedeemsResult.count
+    const loans = loansResult.data
+    const interests = interestsResult.data
+    const redemptions = redemptionsResult.data
+    const loanTxns = loanTxnsResult.data
 
     const activeReadyPawns = (pawns || []).filter((pawn) => pawn.tx_status === 'active')
     const monthInterest =

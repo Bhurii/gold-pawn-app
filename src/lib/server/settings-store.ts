@@ -163,8 +163,11 @@ export async function loadBudgetState(): Promise<Record<FundOwnerKey, number>> {
     phat: 0,
   }
 
-  for (const owner of Object.keys(BUDGET_TYPES) as FundOwnerKey[]) {
-    const record = await loadBudgetRecord(owner)
+  const owners = Object.keys(BUDGET_TYPES) as FundOwnerKey[]
+  const records = await Promise.all(owners.map((owner) => loadBudgetRecord(owner)))
+
+  for (const [index, owner] of owners.entries()) {
+    const record = records[index]
     const amount = Number(record?.record?.amount)
     if (Number.isFinite(amount) && amount >= 0) {
       base[owner] = amount

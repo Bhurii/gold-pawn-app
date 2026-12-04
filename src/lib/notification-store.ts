@@ -1,3 +1,5 @@
+import type { createAdminClient } from '@/lib/server/admin'
+
 type NotificationInsertPayload = {
   type: string
   message: string
@@ -21,7 +23,7 @@ function isMissingActionUrlError(error: unknown) {
 }
 
 export async function insertNotificationRecord(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   payload: NotificationInsertPayload,
 ) {
   const firstAttempt = await supabase.from('notifications').insert(payload)
@@ -29,12 +31,13 @@ export async function insertNotificationRecord(
     return firstAttempt
   }
 
-  const { action_url: _ignored, ...fallbackPayload } = payload
+  const fallbackPayload = { ...payload }
+  delete fallbackPayload.action_url
   return supabase.from('notifications').insert(fallbackPayload)
 }
 
 export async function selectNotificationRows(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   limit = 60,
 ) {
   const primary = await supabase
@@ -44,7 +47,7 @@ export async function selectNotificationRows(
     .limit(limit)
 
   if (!primary.error || !isMissingActionUrlError(primary.error)) {
-    return primary as { data: NotificationRow[] | null; error: any }
+    return primary as { data: NotificationRow[] | null; error: unknown }
   }
 
   const fallback = await supabase

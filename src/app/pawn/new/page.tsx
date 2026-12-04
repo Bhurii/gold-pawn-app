@@ -36,24 +36,11 @@ export default function NewPawn() {
   const [ocrError, setOcrError] = useState('')
   const [existingPawn, setExistingPawn] = useState<ExistingPawn | null>(null)
   const [form, setForm] = useState({ ticket_no: '', pawn_date: '', amount: '' })
+  const matchedExistingPawn = form.ticket_no.trim().length > 3 ? existingPawn : null
 
   useEffect(() => {
     router.prefetch('/')
   }, [router])
-
-  useEffect(() => {
-    const ticketNo = form.ticket_no.trim()
-    if (ticketNo.length <= 3) {
-      setExistingPawn(null)
-      return
-    }
-
-    const timer = window.setTimeout(() => {
-      void checkExisting(ticketNo)
-    }, 250)
-
-    return () => window.clearTimeout(timer)
-  }, [form.ticket_no])
 
   function handleImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -126,6 +113,17 @@ export default function NewPawn() {
       setExistingPawn(null)
     }
   }
+
+  useEffect(() => {
+    const ticketNo = form.ticket_no.trim()
+    if (ticketNo.length <= 3) return
+
+    const timer = window.setTimeout(() => {
+      void checkExisting(ticketNo)
+    }, 250)
+
+    return () => window.clearTimeout(timer)
+  }, [form.ticket_no])
 
   async function handleSave() {
     if (!form.ticket_no || !form.pawn_date || !form.amount) {
@@ -222,26 +220,26 @@ export default function NewPawn() {
         </div>
       )}
 
-      {existingPawn && !scanning && (
+      {matchedExistingPawn && !scanning && (
         <div style={{ background: 'rgba(242,201,76,0.1)', border: '1px solid rgba(242,201,76,0.4)', borderRadius: 16, padding: 18, marginBottom: 16 }}>
           <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--gold)', marginBottom: 10 }}>ตั๋วนี้มีในระบบแล้ว</div>
-          <div style={{ fontSize: 15, marginBottom: 4 }}>ตั๋ว #{existingPawn.ticket_no} · ฿{fmt(existingPawn.amount)}</div>
-          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>{toThaiDateShort(existingPawn.pawn_date)}</div>
+          <div style={{ fontSize: 15, marginBottom: 4 }}>ตั๋ว #{matchedExistingPawn.ticket_no} · ฿{fmt(matchedExistingPawn.amount)}</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 4 }}>{toThaiDateShort(matchedExistingPawn.pawn_date)}</div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, marginTop: 16 }}>
-            <button onClick={() => router.push(`/pawns/${existingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--gold)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            <button onClick={() => router.push(`/pawns/${matchedExistingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--gold)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
               ดูข้อมูล
             </button>
-            <button onClick={() => router.push(`/interest?pawn_id=${existingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--gold-light)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            <button onClick={() => router.push(`/interest?pawn_id=${matchedExistingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--gold-light)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
               ตัดดอก
             </button>
-            <button onClick={() => router.push(`/redeem?pawn_id=${existingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--danger-soft)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
+            <button onClick={() => router.push(`/redeem?pawn_id=${matchedExistingPawn.id}`)} style={{ padding: '10px 8px', borderRadius: 12, border: '1px solid var(--border-hover)', background: 'transparent', color: 'var(--danger-soft)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
               ไถ่ถอน
             </button>
           </div>
         </div>
       )}
 
-      {scanned && !scanning && !existingPawn && (
+      {scanned && !scanning && !matchedExistingPawn && (
         <div className="soft-success" style={{ borderRadius: 14, padding: '12px 16px', marginBottom: 16 }}>
           <div style={{ color: 'var(--gold-light)', fontSize: 14 }}>AI อ่านตั๋วแล้ว ตรวจสอบข้อมูลด้านล่าง</div>
           {aiUsed && <div style={{ color: 'rgba(249,228,154,0.72)', fontSize: 12, marginTop: 4 }}>ใช้: {aiUsed}</div>}
@@ -254,7 +252,7 @@ export default function NewPawn() {
         </div>
       )}
 
-      {!existingPawn && (
+      {!matchedExistingPawn && (
         <>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>

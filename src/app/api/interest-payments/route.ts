@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
-import { insertNotificationRecord } from '@/lib/notification-store'
 import { getNotificationRecipientsForFundOwner } from '@/lib/fund-owner'
 import { createAdminClient } from '@/lib/server/admin'
 import { readSessionFromRequest } from '@/lib/server/app-session'
-import { canAccessFundOwner } from '@/lib/server/fund-access'
+import { canAccessFundOwner, canMutateFinancialRecords } from '@/lib/server/fund-access'
+import { getAccessibleFundOwners } from '@/lib/fund-owner'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -20,7 +20,8 @@ export async function GET(request: NextRequest) {
 
   let query = supabase
     .from('interest_payments')
-    .select('id, pawn_id, payment_date, amount, slip_url, note')
+    .select('id, pawn_id, payment_date, amount, slip_url, note, pawns!inner(fund_owner)')
+    .in('pawns.fund_owner', getAccessibleFundOwners(user))
     .order('payment_date')
 
   if (pawnId) {
@@ -39,6 +40,9 @@ export async function POST(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const body = await request.json().catch(() => null)
@@ -67,32 +71,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const { data: payment, error: paymentError } = await supabase
-    .from('interest_payments')
-    .insert({
+  const { data: payment, error: paymentError } = await supabase.rpc('record_interest_payment_atomically', {
+    p_payload: {
       pawn_id: pawnId,
       payment_date: paymentDate,
       amount,
       slip_url: slipUrl || null,
       note: note || null,
-    })
-    .select('id, pawn_id, payment_date, amount, slip_url, note')
-    .single()
-
-  if (paymentError) {
-    return NextResponse.json({ error: paymentError.message }, { status: 500 })
-  }
-
-  const { error: notificationError } = await insertNotificationRecord(supabase, {
-    type: 'interest_paid',
-    message: `ตัดดอกตั๋ว #${pawn.ticket_no} ฿${amount.toLocaleString('th-TH')}`,
-    pawn_id: pawnId,
-    action_url: createNotificationAction(`/pawns/${pawnId}`, [...getNotificationRecipientsForFundOwner((pawn.fund_owner || 'tony') as 'tony' | 'louise' | 'phat')]),
+      notification_message: `ตัดดอกตั๋ว #${pawn.ticket_no} ฿${amount.toLocaleString('th-TH')}`,
+      action_url: createNotificationAction(
+        `/pawns/${pawnId}`,
+        [...getNotificationRecipientsForFundOwner((pawn.fund_owner || 'tony') as 'tony' | 'louise' | 'phat')],
+      ),
+    },
   })
 
-  if (notificationError) {
-    return NextResponse.json({ error: notificationError.message }, { status: 500 })
-  }
-
+  if (paymentError) return NextResponse.json({ error: paymentError.message }, { status: 500 })
   return NextResponse.json({ payment })
 }

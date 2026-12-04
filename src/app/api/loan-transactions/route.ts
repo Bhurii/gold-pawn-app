@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
-import { insertNotificationRecord } from '@/lib/notification-store'
 import { getNotificationRecipientsForFundOwner } from '@/lib/fund-owner'
 import { createAdminClient } from '@/lib/server/admin'
 import { readSessionFromRequest } from '@/lib/server/app-session'
-import { canAccessFundOwner } from '@/lib/server/fund-access'
+import { canAccessFundOwner, canMutateFinancialRecords } from '@/lib/server/fund-access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,6 +31,9 @@ export async function POST(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const body = await request.json().catch(() => null)
@@ -73,43 +75,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'จำนวนตัดต้นมากกว่ายอดคงเหลือ' }, { status: 400 })
   }
 
-  const { data: txn, error: txnError } = await supabase
-    .from('loan_transactions')
-    .insert({
-      loan_id: loanId,
-      type,
-      amount,
-      transaction_date: transactionDate,
-      slip_url: slipUrl,
-      note,
-    })
-    .select('id, loan_id, type, transaction_date, amount, slip_url, note')
-    .single()
-
-  if (txnError) {
-    return NextResponse.json({ error: txnError.message }, { status: 500 })
-  }
-
-  if (type === 'principal_payment') {
-    const { error: updateError } = await supabase
-      .from('loans')
-      .update({ remaining_principal: Math.max(0, Number(loan.remaining_principal || 0) - amount) })
-      .eq('id', loanId)
-
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 })
-    }
-  } else if (type === 'close') {
-    const { error: updateError } = await supabase
-      .from('loans')
-      .update({ remaining_principal: 0, status: 'closed' })
-      .eq('id', loanId)
-
-    if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 })
-    }
-  }
-
   const notificationType =
     type === 'interest'
       ? 'loan_interest_paid'
@@ -124,17 +89,25 @@ export async function POST(request: NextRequest) {
         ? `ตัดต้นสินเชื่อ ${loan.borrower_name} ฿${amount.toLocaleString('th-TH')}`
         : `ปิดสินเชื่อ ${loan.borrower_name} เรียบร้อย`
 
-  const { error: notificationError } = await insertNotificationRecord(supabase, {
-    type: notificationType,
-    message: notificationMessage,
-    action_url: createNotificationAction(
-      `/loans/${loanId}`,
-      [...getNotificationRecipientsForFundOwner((loan.fund_owner || 'tony') as 'tony' | 'louise' | 'phat')],
-    ),
+  const { data: txn, error: txnError } = await supabase.rpc('record_loan_transaction_atomically', {
+    p_payload: {
+      loan_id: loanId,
+      type,
+      amount,
+      transaction_date: transactionDate,
+      slip_url: slipUrl,
+      note,
+      notification_type: notificationType,
+      notification_message: notificationMessage,
+      action_url: createNotificationAction(
+        `/loans/${loanId}`,
+        [...getNotificationRecipientsForFundOwner(loan.fund_owner || 'tony')],
+      ),
+    },
   })
 
-  if (notificationError) {
-    return NextResponse.json({ error: notificationError.message }, { status: 500 })
+  if (txnError) {
+    return NextResponse.json({ error: txnError.message }, { status: 500 })
   }
 
   return NextResponse.json({ transaction: txn })
@@ -144,6 +117,9 @@ export async function PATCH(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const body = await request.json().catch(() => null)

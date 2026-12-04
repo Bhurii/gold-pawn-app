@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createNotificationAction } from '@/lib/notification-meta'
-import { insertNotificationRecord } from '@/lib/notification-store'
 import { getNotificationRecipientsForFundOwner, isFundOwnerKey } from '@/lib/fund-owner'
 import { createAdminClient } from '@/lib/server/admin'
-import { applyFundScopeFilter, canAccessFundOwner, resolveFundScope } from '@/lib/server/fund-access'
+import { applyFundScopeFilter, canAccessFundOwner, canMutateFinancialRecords, resolveFundScope } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
 import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
 
@@ -73,6 +71,9 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
 
   const body = await request.json().catch(() => null)
   const borrowerName = asString(body?.borrower_name)
@@ -92,40 +93,21 @@ export async function POST(request: NextRequest) {
   const supabase = createAdminClient()
 
   try {
-    const { data: loan, error: loanError } = await supabase
-      .from('loans')
-      .insert({
+    const { data: loanId, error } = await supabase.rpc('create_loan_atomically', {
+      p_payload: {
         borrower_name: borrowerName,
         start_date: startDate,
         principal,
-        remaining_principal: principal,
         interest_rate: interestRate,
         fund_owner: fundOwnerRaw,
         notes,
-        status: 'active',
-      })
-      .select('id')
-      .single()
-
-    if (loanError) throw loanError
-
-    const { error: txnError } = await supabase.from('loan_transactions').insert({
-      loan_id: loan.id,
-      type: 'principal',
-      amount: principal,
-      transaction_date: startDate,
-      note: 'ปล่อยกู้ครั้งแรก',
+        notification_message: `ปล่อยกู้ใหม่ ${borrowerName} ฿${principal.toLocaleString('th-TH')}`,
+        notification_recipients: getNotificationRecipientsForFundOwner(fundOwnerRaw).join(','),
+      },
     })
-    if (txnError) throw txnError
+    if (error) throw error
 
-    const { error: notificationError } = await insertNotificationRecord(supabase, {
-      type: 'loan_created',
-      message: `ปล่อยกู้ใหม่ ${borrowerName} ฿${principal.toLocaleString('th-TH')}`,
-      action_url: createNotificationAction(`/loans/${loan.id}`, [...getNotificationRecipientsForFundOwner(fundOwnerRaw)]),
-    })
-    if (notificationError) throw notificationError
-
-    return NextResponse.json({ loanId: loan.id })
+    return NextResponse.json({ loanId })
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to create loan' }, { status: 500 })
   }

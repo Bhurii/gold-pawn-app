@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
-import { insertNotificationRecord } from '@/lib/notification-store'
 import { createAdminClient } from '@/lib/server/admin'
 import { readSessionFromRequest } from '@/lib/server/app-session'
+import { canMutateFinancialRecords } from '@/lib/server/fund-access'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -50,6 +50,9 @@ export async function POST(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
 
   const body = await request.json().catch(() => null)
   const incomeDate = asDateString(body?.income_date)
@@ -64,20 +67,17 @@ export async function POST(request: NextRequest) {
   const supabase = createAdminClient()
 
   try {
-    const { error: incomeError } = await supabase.from('other_income').insert({
-      income_date: incomeDate,
-      amount,
-      source,
-      note,
+    const { error } = await supabase.rpc('record_other_income_atomically', {
+      p_payload: {
+        income_date: incomeDate,
+        amount,
+        source,
+        note,
+        notification_message: `มีรายได้ใหม่ ${source} ฿${amount.toLocaleString('th-TH')}`,
+        action_url: createNotificationAction('/other-income', ['all']),
+      },
     })
-    if (incomeError) throw incomeError
-
-    const { error: notificationError } = await insertNotificationRecord(supabase, {
-      type: 'other_income_added',
-      message: `มีรายได้ใหม่ ${source} ฿${amount.toLocaleString('th-TH')}`,
-      action_url: createNotificationAction('/other-income', ['all']),
-    })
-    if (notificationError) throw notificationError
+    if (error) throw error
 
     return NextResponse.json({ ok: true })
   } catch (error) {

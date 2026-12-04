@@ -50,6 +50,7 @@ export async function GET(request: NextRequest) {
   const summaryRange = getMonthRange(year, 'all')
   const detailRange = getMonthRange(year, selectedMonth)
 
+  const summaryCacheKey = `api:report-summary:annual:${ownerScope}:${year}`
   const data = await getOrSetMemoryCache(`api:report-summary:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
     const supabase = createAdminClient()
 
@@ -113,29 +114,69 @@ export async function GET(request: NextRequest) {
       loansQuery = applyFundScopeFilter(loansQuery, ownerScope)
     }
 
-    const [
-      { data: interestsSummary },
-      { data: redemptionsSummary },
-      { data: loanTxSummary },
-      { data: interestDetails },
-      { data: redemptionDetails },
-      { data: loanDetailRows },
-      { data: newPawns },
-      { data: pawns },
-      { data: loans },
-      budgets,
-    ] = await Promise.all([
-      interestsSummaryQuery,
-      redemptionsSummaryQuery,
-      loanTxSummaryQuery,
-      interestDetailsQuery,
-      redemptionDetailsQuery,
-      loanDetailsQuery,
-      newPawnsQuery,
-      pawnsQuery,
-      loansQuery,
-      loadBudgetState(),
+    const summaryPromise = getOrSetMemoryCache(
+      summaryCacheKey,
+      60000,
+      async () => {
+        const [interestsResult, redemptionsResult, loanTransactionsResult] = await Promise.all([
+          interestsSummaryQuery,
+          redemptionsSummaryQuery,
+          loanTxSummaryQuery,
+        ])
+
+        if (interestsResult.error) throw interestsResult.error
+        if (redemptionsResult.error) throw redemptionsResult.error
+        if (loanTransactionsResult.error) throw loanTransactionsResult.error
+
+        return [
+          interestsResult.data || [],
+          redemptionsResult.data || [],
+          loanTransactionsResult.data || [],
+        ] as const
+      },
+    )
+
+    const [summaryRows, detailResults] = await Promise.all([
+      summaryPromise,
+      Promise.all([
+        interestDetailsQuery,
+        redemptionDetailsQuery,
+        loanDetailsQuery,
+        newPawnsQuery,
+        pawnsQuery,
+        loansQuery,
+        loadBudgetState(),
+      ]),
     ])
+
+    const [interestsSummary, redemptionsSummary, loanTxSummary] = summaryRows
+    const [
+      interestDetailsResult,
+      redemptionDetailsResult,
+      loanDetailsResult,
+      newPawnsResult,
+      pawnsResult,
+      loansResult,
+      budgets,
+    ] = detailResults
+
+    const detailError = [
+      interestDetailsResult.error,
+      redemptionDetailsResult.error,
+      loanDetailsResult.error,
+      newPawnsResult.error,
+      pawnsResult.error,
+      loansResult.error,
+    ].find(Boolean)
+
+    if (detailError) throw detailError
+
+    const interestDetails = interestDetailsResult.data
+    const redemptionDetails = redemptionDetailsResult.data
+    const loanDetailRows = loanDetailsResult.data
+    const newPawns = newPawnsResult.data
+    const pawns = pawnsResult.data
+    const loans = loansResult.data
 
     const monthlyData = Array.from({ length: 12 }, () => 0)
     const pawnDetails: Array<{ ticket?: string; amount: number; date: string; type: string }> = []

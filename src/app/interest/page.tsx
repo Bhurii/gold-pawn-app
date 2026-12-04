@@ -61,10 +61,6 @@ function InterestContent() {
     note: '',
   })
 
-  useEffect(() => {
-    void loadPawns()
-  }, [pawnIdFromUrl])
-
   async function loadPawns() {
     setLoadingPawns(true)
     try {
@@ -98,6 +94,10 @@ function InterestContent() {
       setLoadingPawns(false)
     }
   }
+
+  useEffect(() => {
+    void loadPawns()
+  }, [pawnIdFromUrl])
 
   function handleFile(file: File | undefined) {
     if (!file) return

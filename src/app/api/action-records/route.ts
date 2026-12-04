@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { insertActionAudit, type ActionAuditEntityType, type ActionAuditEventType, type ActionAuditParentType } from '@/lib/action-audit'
 import { isFundOwnerKey } from '@/lib/fund-owner'
 import { createAdminClient } from '@/lib/server/admin'
-import { canAccessFundOwner } from '@/lib/server/fund-access'
+import { canAccessFundOwner, canMutateFinancialRecords } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
 
 export const runtime = 'nodejs'
@@ -27,7 +27,9 @@ function asDateString(value: unknown) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
 }
 
-async function resolveParentFundOwner(supabase: any, parentType: ActionAuditParentType, parentId: string) {
+type AdminClient = ReturnType<typeof createAdminClient>
+
+async function resolveParentFundOwner(supabase: AdminClient, parentType: ActionAuditParentType, parentId: string) {
   if (parentType === 'pawn') {
     const result = await supabase.from('pawns').select('id, fund_owner').eq('id', parentId).maybeSingle()
     return {
@@ -43,7 +45,7 @@ async function resolveParentFundOwner(supabase: any, parentType: ActionAuditPare
   }
 }
 
-async function syncLoanState(supabase: any, loanId: string) {
+async function syncLoanState(supabase: AdminClient, loanId: string) {
   const { data: loan, error: loanError } = await supabase
     .from('loans')
     .select('id, principal')
@@ -82,6 +84,9 @@ export async function POST(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
+  if (!canMutateFinancialRecords(user)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
   const body = await request.json().catch(() => null)

@@ -49,13 +49,6 @@ function RedeemContent() {
     interest_last: '',
   })
 
-  useEffect(() => {
-    void loadActivePawns()
-    if (pawnIdFromUrl) {
-      void loadPawnById(pawnIdFromUrl)
-    }
-  }, [pawnIdFromUrl])
-
   async function loadPawnById(pawnId: string) {
     setLoadingPawn(true)
     try {
@@ -93,6 +86,13 @@ function RedeemContent() {
       setInterestPayments([])
     }
   }
+
+  useEffect(() => {
+    void loadActivePawns()
+    if (pawnIdFromUrl) {
+      void loadPawnById(pawnIdFromUrl)
+    }
+  }, [pawnIdFromUrl])
 
   async function selectPawn(pawn: PawnRow) {
     setSelected(pawn)

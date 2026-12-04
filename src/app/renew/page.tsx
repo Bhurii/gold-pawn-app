@@ -59,10 +59,6 @@ function RenewContent() {
     new_date: new Date().toISOString().split('T')[0],
   })
 
-  useEffect(() => {
-    if (pawnIdFromUrl) void loadPawn(pawnIdFromUrl)
-  }, [pawnIdFromUrl])
-
   async function loadPawn(id: string) {
     setLoading(true)
     try {
@@ -76,6 +72,10 @@ function RenewContent() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (pawnIdFromUrl) void loadPawn(pawnIdFromUrl)
+  }, [pawnIdFromUrl])
 
   function toBase64(file: File): Promise<string> {
     return new Promise((resolve, reject) => {

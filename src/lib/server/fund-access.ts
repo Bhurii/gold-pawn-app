@@ -1,4 +1,3 @@
-import type { PostgrestFilterBuilder } from '@supabase/postgrest-js'
 import type { FundOwnerKey } from '@/lib/fund-owner'
 import { canViewAllFunds, getAccessibleFundOwners, getDefaultFundScope, isFundOwnerKey } from '@/lib/fund-owner'
 import type { SessionUser } from '@/lib/server/app-session'
@@ -15,11 +14,19 @@ export function canAccessFundOwner(user: SessionUser, owner: string | null | und
   return Boolean(owner && isFundOwnerKey(owner) && getAccessibleFundOwners(user).includes(owner))
 }
 
-export function applyFundScopeFilter<TBuilder extends PostgrestFilterBuilder<any, any, any, any, any>>(
+export function canMutateFinancialRecords(user: SessionUser) {
+  return user.role === 'owner' || user.role === 'agent'
+}
+
+type FundFilterBuilder = {
+  eq(column: string, value: FundOwnerKey): FundFilterBuilder
+}
+
+export function applyFundScopeFilter<TBuilder>(
   query: TBuilder,
   scope: FundScope,
   column = 'fund_owner',
 ) {
   if (scope === 'all') return query
-  return query.eq(column, scope)
+  return (query as unknown as FundFilterBuilder).eq(column, scope) as TBuilder
 }

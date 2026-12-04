@@ -37,6 +37,7 @@ export default function Dashboard() {
   const [pendingPawnsCount, setPendingPawnsCount] = useState(0)
   const [pendingRedeemsCount, setPendingRedeemsCount] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [ownerScope, setOwnerScope] = useState<'tony' | 'louise' | 'phat'>(() => {
     const session = getSession()
     return session?.user_key || 'tony'
@@ -89,6 +90,7 @@ export default function Dashboard() {
   }
 
   async function loadDashboard(scope: string) {
+    setLoadError('')
     try {
       const response = await fetch(`/api/dashboard?owner_scope=${encodeURIComponent(scope)}`, { cache: 'no-store' })
       const payload = await response.json()
@@ -109,6 +111,8 @@ export default function Dashboard() {
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem(getCacheKey(scope), JSON.stringify({ ...data, savedAt: Date.now() } satisfies DashboardCache))
       }
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : 'โหลดข้อมูลหน้าแรกไม่สำเร็จ')
     } finally {
       setLoading(false)
     }
@@ -124,6 +128,17 @@ export default function Dashboard() {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', color: 'var(--gold)', fontSize: 18 }}>
         Loading...
       </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <main className="page-container">
+        <div role="alert" className="card" style={{ marginTop: 48, color: 'var(--text-primary)' }}>
+          <div style={{ marginBottom: 12 }}>โหลดข้อมูลไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง</div>
+          <button className="btn-primary" onClick={() => void loadDashboard(ownerScope)}>ลองอีกครั้ง</button>
+        </div>
+      </main>
     )
   }
 

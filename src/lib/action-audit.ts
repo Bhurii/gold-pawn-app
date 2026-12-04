@@ -1,3 +1,5 @@
+import type { createAdminClient } from '@/lib/server/admin'
+
 export type ActionAuditParentType = 'pawn' | 'loan'
 export type ActionAuditEntityType = 'pawn' | 'interest_payment' | 'loan_transaction'
 export type ActionAuditEventType = 'update' | 'delete'
@@ -25,7 +27,7 @@ function isMissingAuditTableError(error: unknown) {
 }
 
 export async function insertActionAudit(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   payload: InsertAuditPayload,
 ) {
   const result = await supabase.from('action_audits').insert(payload)
@@ -36,7 +38,7 @@ export async function insertActionAudit(
 }
 
 export async function selectActionAudits(
-  supabase: any,
+  supabase: ReturnType<typeof createAdminClient>,
   parentType: ActionAuditParentType,
   parentId: string,
 ) {
@@ -51,5 +53,5 @@ export async function selectActionAudits(
     return { data: [] as ActionAuditRow[], error: null }
   }
 
-  return result as { data: ActionAuditRow[] | null; error: any }
+  return result as { data: ActionAuditRow[] | null; error: unknown }
 }

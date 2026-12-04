@@ -64,59 +64,6 @@ export default function NotificationBell() {
   const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length
   const total = pendingActions.length + unreadCount
 
-  useEffect(() => {
-    function handleClick(event: MouseEvent) {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false)
-    }
-
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [])
-
-  useEffect(() => {
-    const cacheStale = hydrateFromCache()
-    hydrateReadIds()
-    setIosInstallNeeded(isIosDevice() && !isStandaloneMode())
-
-    let staleTimer: ReturnType<typeof setTimeout> | null = null
-    if (cacheStale) {
-      staleTimer = globalThis.setTimeout(() => {
-        void loadNotifications(false)
-      }, 900)
-    }
-
-    const resolveState = () => {
-      void resolvePushState().then(setPushState)
-    }
-
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      const idleId = window.requestIdleCallback(resolveState, { timeout: 1200 })
-      return () => {
-        if (staleTimer) globalThis.clearTimeout(staleTimer)
-        window.cancelIdleCallback(idleId)
-      }
-    }
-
-    const timer = globalThis.setTimeout(resolveState, 300)
-    return () => {
-      if (staleTimer) globalThis.clearTimeout(staleTimer)
-      globalThis.clearTimeout(timer)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (open) {
-      void loadNotifications(true)
-      markAllVisibleAsRead()
-    }
-  }, [open])
-
-  useEffect(() => {
-    if (open && notifications.length > 0) {
-      markAllVisibleAsRead()
-    }
-  }, [open, notifications])
-
   function getReadKey() {
     return `${READ_KEY_PREFIX}:${getPushSessionUserKey() || 'guest'}`
   }
@@ -210,6 +157,59 @@ export default function NotificationBell() {
       // best-effort
     }
   }
+
+  useEffect(() => {
+    function handleClick(event: MouseEvent) {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false)
+    }
+
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [])
+
+  useEffect(() => {
+    const cacheStale = hydrateFromCache()
+    hydrateReadIds()
+    setIosInstallNeeded(isIosDevice() && !isStandaloneMode())
+
+    let staleTimer: ReturnType<typeof setTimeout> | null = null
+    if (cacheStale) {
+      staleTimer = globalThis.setTimeout(() => {
+        void loadNotifications(false)
+      }, 900)
+    }
+
+    const resolveState = () => {
+      void resolvePushState().then(setPushState)
+    }
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const idleId = window.requestIdleCallback(resolveState, { timeout: 1200 })
+      return () => {
+        if (staleTimer) globalThis.clearTimeout(staleTimer)
+        window.cancelIdleCallback(idleId)
+      }
+    }
+
+    const timer = globalThis.setTimeout(resolveState, 300)
+    return () => {
+      if (staleTimer) globalThis.clearTimeout(staleTimer)
+      globalThis.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (open) {
+      void loadNotifications(true)
+      markAllVisibleAsRead()
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (open && notifications.length > 0) {
+      markAllVisibleAsRead()
+    }
+  }, [open, notifications])
 
   async function handleEnablePush() {
     setPushBusy(true)

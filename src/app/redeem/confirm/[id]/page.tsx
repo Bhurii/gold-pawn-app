@@ -36,14 +36,6 @@ export default function ConfirmRedeem() {
   const [confirming, setConfirming] = useState(false)
   const [viewImg, setViewImg] = useState('')
 
-  useEffect(() => {
-    if (user?.role === 'viewer') {
-      router.replace('/')
-      return
-    }
-    void loadData()
-  }, [])
-
   async function loadData() {
     try {
       const response = await fetch(`/api/redemptions/${encodeURIComponent(String(id))}`, { cache: 'no-store' })
@@ -60,6 +52,14 @@ export default function ConfirmRedeem() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (user?.role === 'viewer') {
+      router.replace('/')
+      return
+    }
+    void loadData()
+  }, [])
 
   async function handleConfirm() {
     if (!redemption || !pawn) return
