@@ -65,6 +65,7 @@ export default function Report() {
   const [loadError, setLoadError] = useState('')
   const [expandPawn, setExpandPawn] = useState(false)
   const [expandLoan, setExpandLoan] = useState(false)
+  const [expandNewPawns, setExpandNewPawns] = useState(false)
 
   const availableYears = useMemo(() => {
     const firstSupportedYear = 2024
@@ -258,9 +259,7 @@ export default function Report() {
       ) : (
         <>
           {loadError && <div role="alert" className="card" style={{ marginBottom: 12 }}>{loadError}</div>}
-          <details style={{ marginBottom: 14 }}>
-            <summary style={{ listStyle: 'none', cursor: 'pointer' }}>
-          <div className="panel-gold" style={{ padding: 20 }}>
+          <div className="panel-gold" style={{ padding: 20, marginBottom: 14 }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>📈 รายได้รวม {periodLabel}</div>
             <div style={{ fontSize: 36, fontWeight: 800, color: 'var(--gold)', marginBottom: 4 }}>฿{fmt(totalInterest)}</div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
@@ -274,20 +273,25 @@ export default function Report() {
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
-              <div style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', textAlign: 'center', color: 'inherit', font: 'inherit' }}>
+              <button
+                type="button"
+                aria-expanded={expandNewPawns}
+                aria-controls="new-pawn-details"
+                onClick={() => setExpandNewPawns((expanded) => !expanded)}
+                style={{ width: '100%', background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', textAlign: 'center', color: 'inherit', cursor: 'pointer', font: 'inherit' }}
+              >
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>{newPawnsLabel}</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>{safeReport.newPawnsCount} รายการ</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>แตะเพื่อดูใบจำนำ</div>
-              </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{expandNewPawns ? 'แตะเพื่อซ่อนรายการ' : 'แตะเพื่อดูใบจำนำ'}</div>
+              </button>
               <div style={{ background: 'rgba(255,255,255,0.07)', borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>ยอดรับจำนำใหม่</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>฿{fmt(safeReport.newPawnsAmount)}</div>
               </div>
             </div>
           </div>
-            </summary>
 
-          <div id="new-pawn-details" className="card">
+          {expandNewPawns && <div id="new-pawn-details" className="card" style={{ marginBottom: 14 }}>
               <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{newPawnsLabel}</div>
               {safeReport.newPawnDetails.length === 0 ? (
                 <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>ไม่มีรายการรับจำนำใหม่ในช่วงนี้</div>
@@ -310,8 +314,7 @@ export default function Report() {
                   ))}
                 </div>
               )}
-          </div>
-          </details>
+          </div>}
 
           <div className="card" style={{ marginBottom: 12 }}>
             <div onClick={() => setExpandPawn((expanded) => !expanded)} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
