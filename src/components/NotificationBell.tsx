@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   enablePushNotifications,
@@ -68,25 +68,24 @@ export default function NotificationBell() {
     return `${READ_KEY_PREFIX}:${getPushSessionUserKey() || 'guest'}`
   }
 
-  function hydrateReadIds() {
-    if (typeof window === 'undefined') return
-
+  const readReadIds = useCallback(() => {
+    if (typeof window === 'undefined') return null
     try {
       const raw = window.sessionStorage.getItem(getReadKey())
-      if (!raw) return
+      if (!raw) return null
       const parsed = JSON.parse(raw)
-      setReadIds(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [])
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
     } catch {
-      // Ignore invalid cache.
+      return null
     }
-  }
+  }, [])
 
-  function saveReadIds(nextIds: string[]) {
+  const saveReadIds = useCallback((nextIds: string[]) => {
     if (typeof window === 'undefined') return
     window.sessionStorage.setItem(getReadKey(), JSON.stringify(nextIds))
-  }
+  }, [])
 
-  function markAllVisibleAsRead() {
+  const markAllVisibleAsRead = useCallback(() => {
     if (notifications.length === 0) return
 
     setReadIds((current) => {
@@ -94,25 +93,21 @@ export default function NotificationBell() {
       saveReadIds(merged)
       return merged
     })
-  }
+  }, [notifications, saveReadIds])
 
-  function hydrateFromCache() {
-    if (typeof window === 'undefined') return true
-
+  const readCache = useCallback(() => {
+    if (typeof window === 'undefined') return { cached: null, stale: true }
     try {
       const raw = window.sessionStorage.getItem(CACHE_KEY)
-      if (!raw) return true
+      if (!raw) return { cached: null, stale: true }
       const cached = JSON.parse(raw) as NotificationCache
-      setNotifications(Array.isArray(cached.notifications) ? cached.notifications : [])
-      setPendingActions(Array.isArray(cached.pendingActions) ? cached.pendingActions : [])
-      return Date.now() - Number(cached.savedAt || 0) > CACHE_TTL_MS
+      return { cached, stale: Date.now() - Number(cached.savedAt || 0) > CACHE_TTL_MS }
     } catch {
-      // Ignore invalid cache and refetch on demand.
-      return true
+      return { cached: null, stale: true }
     }
-  }
+  }, [])
 
-  function saveCache(nextNotifications: NotificationItem[], nextPendingActions: PendingActionItem[]) {
+  const saveCache = useCallback((nextNotifications: NotificationItem[], nextPendingActions: PendingActionItem[]) => {
     if (typeof window === 'undefined') return
     const payload: NotificationCache = {
       notifications: nextNotifications,
@@ -120,16 +115,16 @@ export default function NotificationBell() {
       savedAt: Date.now(),
     }
     window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(payload))
-  }
+  }, [])
 
-  async function loadNotifications(forceOpenRefresh = false) {
+  const loadNotifications = useCallback(async (forceOpenRefresh = false): Promise<NotificationCache | null> => {
     if (!forceOpenRefresh && typeof window !== 'undefined') {
       try {
         const raw = window.sessionStorage.getItem(CACHE_KEY)
         if (raw) {
           const cached = JSON.parse(raw) as NotificationCache
           if (Date.now() - Number(cached.savedAt || 0) <= CACHE_TTL_MS) {
-            return
+            return null
           }
         }
       } catch {
@@ -140,23 +135,27 @@ export default function NotificationBell() {
     try {
       const response = await fetch('/api/notifications/recent', { cache: 'no-store' })
       const payload = await response.json().catch(() => ({}))
-      if (!response.ok) return
+      if (!response.ok) return null
       const nextNotifications = Array.isArray(payload.notifications) ? payload.notifications : []
       const nextPendingActions = Array.isArray(payload.pendingActions) ? payload.pendingActions : []
-      setNotifications(nextNotifications)
-      setPendingActions(nextPendingActions)
-      saveCache(nextNotifications, nextPendingActions)
-      if (open && nextNotifications.length > 0) {
-        setReadIds((current) => {
-          const merged = Array.from(new Set([...current, ...nextNotifications.map((item: NotificationItem) => item.id)]))
-          saveReadIds(merged)
-          return merged
-        })
-      }
+      return { notifications: nextNotifications, pendingActions: nextPendingActions, savedAt: Date.now() }
     } catch {
-      // best-effort
+      return null
     }
-  }
+  }, [])
+
+  const applyNotifications = useCallback((result: NotificationCache) => {
+    setNotifications(result.notifications)
+    setPendingActions(result.pendingActions)
+    saveCache(result.notifications, result.pendingActions)
+    if (open && result.notifications.length > 0) {
+      setReadIds((current) => {
+        const merged = Array.from(new Set([...current, ...result.notifications.map((item) => item.id)]))
+        saveReadIds(merged)
+        return merged
+      })
+    }
+  }, [open, saveCache, saveReadIds])
 
   useEffect(() => {
     function handleClick(event: MouseEvent) {
@@ -168,16 +167,26 @@ export default function NotificationBell() {
   }, [])
 
   useEffect(() => {
-    const cacheStale = hydrateFromCache()
-    hydrateReadIds()
-    setIosInstallNeeded(isIosDevice() && !isStandaloneMode())
+    let active = true
+    const initialState = Promise.resolve().then(() => ({ cache: readCache(), readIds: readReadIds() }))
+    void initialState.then(({ cache, readIds: cachedReadIds }) => {
+      if (!active) return
+      if (cache.cached) {
+        setNotifications(Array.isArray(cache.cached.notifications) ? cache.cached.notifications : [])
+        setPendingActions(Array.isArray(cache.cached.pendingActions) ? cache.cached.pendingActions : [])
+      }
+      if (cachedReadIds) setReadIds(cachedReadIds)
+      setIosInstallNeeded(isIosDevice() && !isStandaloneMode())
+      if (cache.stale) {
+        staleTimer = globalThis.setTimeout(() => {
+          void loadNotifications(false).then((result) => {
+            if (active && result) applyNotifications(result)
+          })
+        }, 900)
+      }
+    })
 
     let staleTimer: ReturnType<typeof setTimeout> | null = null
-    if (cacheStale) {
-      staleTimer = globalThis.setTimeout(() => {
-        void loadNotifications(false)
-      }, 900)
-    }
 
     const resolveState = () => {
       void resolvePushState().then(setPushState)
@@ -186,6 +195,7 @@ export default function NotificationBell() {
     if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
       const idleId = window.requestIdleCallback(resolveState, { timeout: 1200 })
       return () => {
+        active = false
         if (staleTimer) globalThis.clearTimeout(staleTimer)
         window.cancelIdleCallback(idleId)
       }
@@ -193,23 +203,24 @@ export default function NotificationBell() {
 
     const timer = globalThis.setTimeout(resolveState, 300)
     return () => {
+      active = false
       if (staleTimer) globalThis.clearTimeout(staleTimer)
       globalThis.clearTimeout(timer)
     }
-  }, [])
+  }, [applyNotifications, loadNotifications, readCache, readReadIds])
 
   useEffect(() => {
     if (open) {
-      void loadNotifications(true)
-      markAllVisibleAsRead()
+      void loadNotifications(true).then((result) => {
+        if (result) applyNotifications(result)
+      })
     }
-  }, [open])
+  }, [applyNotifications, loadNotifications, open])
 
-  useEffect(() => {
-    if (open && notifications.length > 0) {
-      markAllVisibleAsRead()
-    }
-  }, [open, notifications])
+  function handleToggleOpen() {
+    if (!open) markAllVisibleAsRead()
+    setOpen((current) => !current)
+  }
 
   async function handleEnablePush() {
     setPushBusy(true)
@@ -231,7 +242,7 @@ export default function NotificationBell() {
     <div ref={ref} style={{ position: 'relative' }}>
       <button
         type="button"
-        onClick={() => setOpen((current) => !current)}
+        onClick={handleToggleOpen}
         aria-label="การแจ้งเตือน"
         style={{
           background: 'none',

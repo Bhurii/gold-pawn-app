@@ -45,15 +45,15 @@ export default function InstallPromptGate() {
     const mobile = /Android|iPhone|iPad|iPod/i.test(ua)
     const ios = /iPhone|iPad|iPod/i.test(ua)
 
-    setIsStandalone(standalone)
-    setIsMobile(mobile)
-    setIsIos(ios)
-    setStatusMessage('')
+    void Promise.resolve().then(() => {
+      setIsStandalone(standalone)
+      setIsMobile(mobile)
+      setIsIos(ios)
+      setStatusMessage('')
+      if (!mobile || standalone) setVisible(false)
+    })
 
-    if (!mobile || standalone) {
-      setVisible(false)
-      return
-    }
+    if (!mobile || standalone) return
 
     const revealFallback = window.setTimeout(() => {
       setVisible(true)

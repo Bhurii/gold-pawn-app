@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { isFundOwnerKey } from '@/lib/fund-owner'
 import { deleteMemoryCache, getOrSetMemoryCache } from '@/lib/server/memory-cache'
 import { readSessionFromRequest } from '@/lib/server/app-session'
-import { hasOwnerPinRecord, loadSettingsState, saveAgentPin, saveBudget, saveOwnerPin, savePhatPin } from '@/lib/server/settings-store'
+import { hasOwnerPinRecord, loadSettingsState, saveAgentPin, saveBudget, saveOcrModelOrder, saveOwnerPin, savePhatPin } from '@/lib/server/settings-store'
+import { DEFAULT_OCR_MODEL_ORDER, normalizeOcrModelOrder } from '@/lib/ocr-models'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -27,6 +28,7 @@ export async function GET(request: NextRequest) {
     hasOwnerPin,
     hasAgentPin: settings.hasAgentPin,
     hasPhatPin: settings.hasPhatPin,
+    ocrModelOrder: settings.ocrModelOrder,
   })
 }
 
@@ -79,6 +81,25 @@ export async function PATCH(request: NextRequest) {
     await savePhatPin(body.phatPin)
     deleteMemoryCache('api:settings:state')
     updates.push('phatPin')
+  }
+
+  if (body?.ocrModelOrder !== undefined) {
+    if (user.role !== 'owner') return unauthorized()
+    const order = body.ocrModelOrder
+    const normalizedOrder = normalizeOcrModelOrder(order)
+    if (
+      !Array.isArray(order)
+      || order.length !== DEFAULT_OCR_MODEL_ORDER.length
+      || new Set(order).size !== DEFAULT_OCR_MODEL_ORDER.length
+      || normalizedOrder.some((modelId, index) => modelId !== order[index])
+    ) {
+      return NextResponse.json({ error: 'ลำดับโมเดล AI ไม่ถูกต้อง' }, { status: 400 })
+    }
+
+    await saveOcrModelOrder(normalizedOrder)
+    deleteMemoryCache('api:settings:state')
+    deleteMemoryCache('api:ocr:model-order')
+    updates.push('ocrModelOrder')
   }
 
   return NextResponse.json({ ok: true, updates })

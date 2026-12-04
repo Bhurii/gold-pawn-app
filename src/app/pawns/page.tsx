@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import BottomNav from '@/components/BottomNav'
 import { getSession } from '@/lib/auth'
+import { toThaiDateShort } from '@/lib/utils'
 import {
   canViewAllFunds,
   FUND_OWNER_BADGES,
@@ -33,6 +34,24 @@ type PawnFilter = 'all' | 'active' | 'redeemed' | 'pending_transfer' | 'pending_
 type PawnListCache = {
   pawns: PawnRow[]
   adjusted: Array<AdjustedInfo & { renewed_from_id?: string | null; renewal_principal_paid?: number | null }>
+}
+
+function getPawnCacheKey(nextFilter: PawnFilter, nextSearch: string, nextScope: string) {
+  return `pawn-list:${nextScope}:${nextFilter}:${nextSearch || '__empty__'}`
+}
+
+async function requestPawnList(filter: PawnFilter, search: string, ownerScope: string) {
+  const params = new URLSearchParams()
+  if (filter !== 'all') params.set('filter', filter)
+  if (search) params.set('search', search)
+  params.set('owner_scope', ownerScope)
+  const response = await fetch(`/api/pawns?${params.toString()}`, { cache: 'no-store' })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
+  return {
+    pawns: (payload?.pawns || []) as PawnRow[],
+    adjusted: (payload?.adjusted || []) as PawnListCache['adjusted'],
+  }
 }
 
 const VALID_FILTERS: PawnFilter[] = ['all', 'active', 'redeemed', 'pending_transfer', 'pending_confirm']
@@ -85,14 +104,13 @@ export default function PawnList() {
   const [pawns, setPawns] = useState<PawnRow[]>([])
   const [adjustedMap, setAdjustedMap] = useState<Map<string, AdjustedInfo>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<PawnFilter>(normalizeFilter(searchParams.get('filter')))
+  const filter = normalizeFilter(searchParams.get('filter'))
   const [search, setSearch] = useState(searchParams.get('search') || '')
   const [debouncedSearch, setDebouncedSearch] = useState(searchParams.get('search') || '')
-  const [ownerScope, setOwnerScope] = useState<'all' | FundOwnerKey>(() => {
-    const raw = searchParams.get('owner_scope')
-    if (raw === 'all') return canViewAllFunds(session) ? 'all' : defaultScope
-    return isFundOwnerKey(raw) ? raw : defaultScope
-  })
+  const rawOwnerScope = searchParams.get('owner_scope')
+  const ownerScope: 'all' | FundOwnerKey = rawOwnerScope === 'all' && canViewAll
+    ? 'all'
+    : isFundOwnerKey(rawOwnerScope) ? rawOwnerScope : defaultScope
   const scopeChips = useMemo(() => getScopeChips(session), [session])
   const orderedPawns = useMemo(() => {
     if (!debouncedSearch) return pawns
@@ -101,20 +119,22 @@ export default function PawnList() {
     )
   }, [debouncedSearch, pawns])
 
-  useEffect(() => {
-    setFilter(normalizeFilter(searchParams.get('filter')))
-    const nextScope = searchParams.get('owner_scope')
-    if ((nextScope === 'all' && canViewAll) || isFundOwnerKey(nextScope)) {
-      setOwnerScope(nextScope)
-      return
-    }
-    setOwnerScope(defaultScope)
-  }, [canViewAll, defaultScope, searchParams])
+  function updateQuery(next: { filter?: PawnFilter; ownerScope?: 'all' | FundOwnerKey }) {
+    const params = new URLSearchParams(searchParams.toString())
+    const nextFilter = next.filter ?? filter
+    const nextScope = next.ownerScope ?? ownerScope
+    if (nextFilter === 'all') params.delete('filter')
+    else params.set('filter', nextFilter)
+    params.set('owner_scope', nextScope)
+    if (debouncedSearch) params.set('search', debouncedSearch)
+    else params.delete('search')
+    router.replace(`/pawns?${params.toString()}`)
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedSearch(search.trim())
-    }, 250)
+    }, 150)
     return () => window.clearTimeout(timer)
   }, [search])
 
@@ -131,11 +151,6 @@ export default function PawnList() {
   }, [debouncedSearch, filter, ownerScope, router, searchParams])
 
   useEffect(() => {
-    hydrateFromCache(filter, debouncedSearch, ownerScope)
-    void loadPawns()
-  }, [filter, debouncedSearch, ownerScope])
-
-  useEffect(() => {
     pawns.slice(0, 8).forEach((pawn) => {
       router.prefetch(`/pawns/${pawn.id}`)
       if (pawn.status === 'active' && pawn.tx_status === 'active') {
@@ -145,52 +160,11 @@ export default function PawnList() {
     })
   }, [pawns, router])
 
-  async function loadPawns() {
-    setLoading((current) => (pawns.length === 0 ? true : current))
-    try {
-      const params = new URLSearchParams()
-      if (filter !== 'all') params.set('filter', filter)
-      if (debouncedSearch) params.set('search', debouncedSearch)
-      params.set('owner_scope', ownerScope)
-
-      const response = await fetch(`/api/pawns?${params.toString()}`, { cache: 'no-store' })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
-
-      const nextPawns = (payload?.pawns || []) as PawnRow[]
-      setPawns(nextPawns)
-
-      const adjustedRows = ((payload?.adjusted || []) as Array<AdjustedInfo & { renewed_from_id?: string | null; renewal_principal_paid?: number | null }>)
-      const nextAdjustedMap = new Map<string, AdjustedInfo>()
-      adjustedRows.forEach((pawn) => {
-        if (!pawn.renewed_from_id) return
-        nextAdjustedMap.set(pawn.renewed_from_id, {
-          id: pawn.id,
-          ticket_no: pawn.ticket_no,
-          amount: pawn.amount,
-          type: Number(pawn.renewal_principal_paid) < 0 ? 'topup' : 'reduce',
-        })
-      })
-      setAdjustedMap(nextAdjustedMap)
-      if (typeof window !== 'undefined') {
-        window.sessionStorage.setItem(
-          getCacheKey(filter, debouncedSearch, ownerScope),
-          JSON.stringify({ pawns: nextPawns, adjusted: adjustedRows } satisfies PawnListCache),
-        )
-      }
-    } catch {
-      setPawns([])
-      setAdjustedMap(new Map())
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const specialFilterMeta = useMemo(() => {
-    if (filter === 'pending_transfer') return { title: 'รอโอนเงิน', detail: 'กำลังดูรายการที่ยังรอโอนเงินเข้าอยู่' }
-    if (filter === 'pending_confirm') return { title: 'รอยืนยันไถ่ถอน', detail: 'กำลังดูรายการที่รอยืนยันการไถ่ถอน' }
-    return null
-  }, [filter])
+  const specialFilterMeta = filter === 'pending_transfer'
+    ? { title: 'รอโอนเงิน', detail: 'กำลังดูรายการที่ยังรอโอนเงินเข้าอยู่' }
+    : filter === 'pending_confirm'
+      ? { title: 'รอยืนยันไถ่ถอน', detail: 'กำลังดูรายการที่รอยืนยันการไถ่ถอน' }
+      : null
 
   function getBadge(pawn: PawnRow) {
     const adjusted = adjustedMap.get(pawn.id)
@@ -199,33 +173,60 @@ export default function PawnList() {
     return { className: 'badge-redeemed', label: 'ไถ่ถอนไปแล้ว' }
   }
 
-  function getCacheKey(nextFilter: PawnFilter, nextSearch: string, nextScope: string) {
-    return `pawn-list:${nextScope}:${nextFilter}:${nextSearch || '__empty__'}`
-  }
-
-  function hydrateFromCache(nextFilter: PawnFilter, nextSearch: string, nextScope: string) {
-    if (typeof window === 'undefined') return
+  const readFromCache = useCallback((nextFilter: PawnFilter, nextSearch: string, nextScope: string) => {
+    if (typeof window === 'undefined') return null
     try {
-      const raw = window.sessionStorage.getItem(getCacheKey(nextFilter, nextSearch, nextScope))
-      if (!raw) return
-      const cached = JSON.parse(raw) as PawnListCache
-      setPawns(cached.pawns || [])
-      const nextAdjustedMap = new Map<string, AdjustedInfo>()
-      ;(cached.adjusted || []).forEach((pawn) => {
-        if (!pawn.renewed_from_id) return
-        nextAdjustedMap.set(pawn.renewed_from_id, {
-          id: pawn.id,
-          ticket_no: pawn.ticket_no,
-          amount: pawn.amount,
-          type: Number(pawn.renewal_principal_paid) < 0 ? 'topup' : 'reduce',
-        })
-      })
-      setAdjustedMap(nextAdjustedMap)
-      setLoading(false)
+      const raw = window.sessionStorage.getItem(getPawnCacheKey(nextFilter, nextSearch, nextScope))
+      if (!raw) return null
+      return JSON.parse(raw) as PawnListCache
     } catch {
-      // Ignore invalid cache and refetch.
+      return null
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => readFromCache(filter, debouncedSearch, ownerScope)).then((cached) => {
+      if (!active) return
+      if (cached) {
+        setPawns(cached.pawns || [])
+        const cachedAdjusted = new Map<string, AdjustedInfo>()
+        ;(cached.adjusted || []).forEach((pawn) => {
+          if (!pawn.renewed_from_id) return
+          cachedAdjusted.set(pawn.renewed_from_id, {
+            id: pawn.id,
+            ticket_no: pawn.ticket_no,
+            amount: pawn.amount,
+            type: Number(pawn.renewal_principal_paid) < 0 ? 'topup' : 'reduce',
+          })
+        })
+        setAdjustedMap(cachedAdjusted)
+        setLoading(false)
+      }
+      void requestPawnList(filter, debouncedSearch, ownerScope).then(({ pawns: nextPawns, adjusted: adjustedRows }) => {
+        if (!active) return
+        setPawns(nextPawns)
+        const nextAdjustedMap = new Map<string, AdjustedInfo>()
+        adjustedRows.forEach((pawn) => {
+          if (!pawn.renewed_from_id) return
+          nextAdjustedMap.set(pawn.renewed_from_id, {
+            id: pawn.id,
+            ticket_no: pawn.ticket_no,
+            amount: pawn.amount,
+            type: Number(pawn.renewal_principal_paid) < 0 ? 'topup' : 'reduce',
+          })
+        })
+        setAdjustedMap(nextAdjustedMap)
+        window.sessionStorage.setItem(getPawnCacheKey(filter, debouncedSearch, ownerScope), JSON.stringify({ pawns: nextPawns, adjusted: adjustedRows } satisfies PawnListCache))
+      }).catch(() => {
+        if (active) {
+          setPawns([])
+          setAdjustedMap(new Map())
+        }
+      }).finally(() => { if (active) setLoading(false) })
+    })
+    return () => { active = false }
+  }, [debouncedSearch, filter, ownerScope, readFromCache])
 
   return (
     <main className="page-container">
@@ -242,7 +243,7 @@ export default function PawnList() {
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10, fontWeight: 700 }}>เจ้าของเงิน</div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
               {scopeChips.map(({ value, label }) => (
-                <button key={value} type="button" className="filter-chip" data-active={ownerScope === value} onClick={() => setOwnerScope(value)}>
+                <button key={value} type="button" className="filter-chip" data-active={ownerScope === value} onClick={() => updateQuery({ ownerScope: value })}>
                   {label}
                 </button>
               ))}
@@ -260,7 +261,7 @@ export default function PawnList() {
             ['active', 'จำนำอยู่'],
             ['redeemed', 'ไถ่ถอนแล้ว'],
           ] as const).map(([value, label]) => (
-            <button key={value} onClick={() => setFilter(value)} className="filter-chip" data-active={filter === value} type="button">
+            <button key={value} onClick={() => updateQuery({ filter: value })} className="filter-chip" data-active={filter === value} type="button">
               {label}
             </button>
           ))}
@@ -272,7 +273,7 @@ export default function PawnList() {
               <strong>กำลังดู: {specialFilterMeta.title}</strong>
               <div><span>{specialFilterMeta.detail}</span></div>
             </div>
-            <button type="button" onClick={() => setFilter('all')}>ดูทั้งหมด</button>
+            <button type="button" onClick={() => updateQuery({ filter: 'all' })}>ดูทั้งหมด</button>
           </div>
         )}
       </div>
@@ -320,7 +321,7 @@ export default function PawnList() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>ตั๋ว #{pawn.ticket_no}</div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {new Date(pawn.pawn_date).toLocaleDateString('th-TH')}
+                      {toThaiDateShort(pawn.pawn_date)}
                     </div>
                     <div style={{ marginTop: 4 }}>
                       <OwnerBadge owner={pawn.fund_owner || 'tony'} />

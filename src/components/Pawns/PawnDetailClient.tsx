@@ -1,16 +1,18 @@
 'use client'
+import Image from 'next/image'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ActionAuditPanel from '@/components/ActionAuditPanel'
 import PawnChecklist from '@/components/PawnChecklist'
+import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
 import { FUND_OWNER_BADGES, getAccessibleFundOwners, getReadableUserName, type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
 import { uploadSlip } from '@/lib/slip-storage'
 import type { InterestRow, LinkPawn, PawnDetailData, PawnDetailRow, RedemptionRow, TransferSlipRow } from '@/lib/server/pawn-detail'
-import { fmt, toThaiDateLong } from '@/lib/utils'
+import { fmt, toGregorianDateInput, toThaiDateLong } from '@/lib/utils'
 import { errorMessage } from '@/lib/validation'
 
 type Props = {
@@ -58,41 +60,26 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
   const [actionRemark, setActionRemark] = useState('')
   const [actionSaving, setActionSaving] = useState(false)
 
-  useEffect(() => {
-    saveCache(initialData)
-    hydrateFromCache()
-    void loadData()
+  const getCacheKey = useCallback(() => {
+    return `pawn-detail:${pawnId}`
   }, [pawnId])
 
-  function getCacheKey() {
-    return `pawn-detail:${pawnId}`
-  }
-
-  function hydrateFromCache() {
-    if (typeof window === 'undefined') return
-
+  const readFromCache = useCallback(() => {
+    if (typeof window === 'undefined') return null
     try {
       const raw = window.sessionStorage.getItem(getCacheKey())
-      if (!raw) return
-      const cached = JSON.parse(raw) as PawnDetailData
-      setPawn(cached.pawn || null)
-      setRenewedFrom(cached.renewedFrom || null)
-      setRenewedTo(cached.renewedTo || null)
-      setInterests(cached.interests || [])
-      setRedemption(cached.redemption || null)
-      setTransferSlips(cached.transferSlips || [])
-      setAudits(cached.audits || [])
+      return raw ? JSON.parse(raw) as PawnDetailData : null
     } catch {
-      // Ignore invalid cache.
+      return null
     }
-  }
+  }, [getCacheKey])
 
-  function saveCache(nextCache: PawnDetailData) {
+  const saveCache = useCallback((nextCache: PawnDetailData) => {
     if (typeof window === 'undefined') return
     window.sessionStorage.setItem(getCacheKey(), JSON.stringify(nextCache))
-  }
+  }, [getCacheKey])
 
-  async function loadData() {
+  const fetchData = useCallback(async () => {
     try {
       const response = await fetch(`/api/pawns/${pawnId}`, { cache: 'no-store' })
       const payload = await response.json()
@@ -110,18 +97,42 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         audits: (payload?.audits as PawnDetailData['audits'] | null) || [],
       }
 
-      setPawn(nextData.pawn)
-      setRenewedFrom(nextData.renewedFrom)
-      setRenewedTo(nextData.renewedTo)
-      setInterests(nextData.interests)
-      setRedemption(nextData.redemption)
-      setTransferSlips(nextData.transferSlips)
-      setAudits(nextData.audits)
-      saveCache(nextData)
+      return nextData
     } catch {
-      // Keep current state on silent refresh errors.
+      return null
     }
-  }
+  }, [pawnId])
+
+  const applyData = useCallback((nextData: PawnDetailData | null) => {
+    if (!nextData) return
+    setPawn(nextData.pawn)
+    setRenewedFrom(nextData.renewedFrom)
+    setRenewedTo(nextData.renewedTo)
+    setInterests(nextData.interests)
+    setRedemption(nextData.redemption)
+    setTransferSlips(nextData.transferSlips)
+    setAudits(nextData.audits)
+    saveCache(nextData)
+  }, [saveCache])
+
+  const loadData = useCallback(async () => {
+    applyData(await fetchData())
+  }, [applyData, fetchData])
+
+  useEffect(() => {
+    saveCache(initialData)
+    void Promise.resolve().then(readFromCache).then((cached) => {
+      if (!cached) return
+      setPawn(cached.pawn || null)
+      setRenewedFrom(cached.renewedFrom || null)
+      setRenewedTo(cached.renewedTo || null)
+      setInterests(cached.interests || [])
+      setRedemption(cached.redemption || null)
+      setTransferSlips(cached.transferSlips || [])
+      setAudits(cached.audits || [])
+    })
+    void fetchData().then(applyData)
+  }, [applyData, fetchData, initialData, readFromCache, saveCache])
 
   function closeInterestDialogs() {
     setEditingInterest(null)
@@ -141,7 +152,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
     setEditingPawn(true)
     setPawnForm({
       ticket_no: pawn.ticket_no || '',
-      pawn_date: pawn.pawn_date || '',
+      pawn_date: toGregorianDateInput(pawn.pawn_date || ''),
       amount: String(pawn.amount || ''),
       fund_owner: availableOwners.includes(currentOwner) ? currentOwner : fallbackOwner,
       notes: pawn.notes || '',
@@ -161,7 +172,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
     setEditingInterest(item)
     setInterestForm({
       amount: String(item.amount || ''),
-      payment_date: item.payment_date || '',
+      payment_date: toGregorianDateInput(item.payment_date || ''),
       note: item.note || '',
     })
     setActionRemark('')
@@ -518,7 +529,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
     <main className="page-container">
       {viewImg ? (
         <div onClick={() => setViewImg('')} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.97)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <img src={viewImg} loading="lazy" style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} alt="preview" />
+          <Image unoptimized width={1200} height={800} src={viewImg} loading="lazy" style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} alt="preview" />
           <button onClick={() => setViewImg('')} style={{ position: 'absolute', top: 20, right: 20, background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: 99, width: 44, height: 44, fontSize: 22, cursor: 'pointer' }}>×</button>
           <div style={{ position: 'absolute', bottom: 24, color: 'rgba(255,255,255,0.4)', fontSize: 13 }}>แตะเพื่อปิด</div>
         </div>
@@ -538,8 +549,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
                   <input className="input-field" value={pawnForm.ticket_no} onChange={(event) => setPawnForm((current) => ({ ...current, ticket_no: event.target.value }))} />
                 </div>
                 <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>วันที่จำนำ</div>
-                  <input className="input-field" type="date" value={pawnForm.pawn_date} onChange={(event) => setPawnForm((current) => ({ ...current, pawn_date: event.target.value }))} />
+                  <ThaiDatePicker label="วันที่จำนำ" value={pawnForm.pawn_date} onChange={(pawn_date) => setPawnForm((current) => ({ ...current, pawn_date }))} />
                 </div>
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>จำนวนเงิน</div>
@@ -575,8 +585,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
                   <input className="input-field" type="number" value={interestForm.amount} onChange={(event) => setInterestForm((current) => ({ ...current, amount: event.target.value }))} />
                 </div>
                 <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>วันที่ตัดดอก</div>
-                  <input className="input-field" type="date" value={interestForm.payment_date} onChange={(event) => setInterestForm((current) => ({ ...current, payment_date: event.target.value }))} />
+                  <ThaiDatePicker label="วันที่ตัดดอก" value={interestForm.payment_date} onChange={(payment_date) => setInterestForm((current) => ({ ...current, payment_date }))} />
                 </div>
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>หมายเหตุ</div>

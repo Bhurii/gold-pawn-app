@@ -78,7 +78,7 @@ export default function ActionAuditPanel({ audits }: { audits: ActionAuditRow[] 
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{summarizeAudit(item)}</div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 3 }}>
-                    {item.actor_display_name} · {new Date(item.created_at).toLocaleString('th-TH')}
+                    {item.actor_display_name} · {new Date(item.created_at).toLocaleString('th-TH-u-ca-buddhist', { timeZone: 'Asia/Bangkok' })}
                   </div>
                 </div>
                 <span className={item.event_type === 'delete' ? 'badge-redeemed' : 'badge-pending'}>

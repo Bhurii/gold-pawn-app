@@ -4,6 +4,7 @@ import { applyFundScopeFilter, resolveFundScope } from '@/lib/server/fund-access
 import { readSessionFromRequest } from '@/lib/server/app-session'
 import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
 import { getBudgetForScope, loadBudgetState } from '@/lib/server/settings-store'
+import { getBangkokDateInputValue } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   }
 
   const now = new Date()
-  const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]
+  const firstDay = `${getBangkokDateInputValue(now).slice(0, 7)}-01`
   const ownerScope = resolveFundScope(user, new URL(request.url).searchParams.get('owner_scope'))
   const data = await getOrSetMemoryCache(`api:dashboard:${ownerScope}:${firstDay}`, 15000, async () => {
     const supabase = createAdminClient()

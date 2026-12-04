@@ -1,13 +1,14 @@
 'use client'
+import Image from 'next/image'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
 import { uploadSlip } from '@/lib/slip-storage'
-import { fmt, toThaiDateShort } from '@/lib/utils'
+import { fmt, getBangkokDateInputValue, toThaiDateShort } from '@/lib/utils'
 import { errorMessage, parseNonNegativeMoney, requireDate } from '@/lib/validation'
 
 type PawnRow = {
@@ -20,13 +21,6 @@ type PawnRow = {
 
 type InterestPayment = {
   amount: number
-}
-
-function getLocalDateValue() {
-  const today = new Date()
-  const month = String(today.getMonth() + 1).padStart(2, '0')
-  const day = String(today.getDate()).padStart(2, '0')
-  return `${today.getFullYear()}-${month}-${day}`
 }
 
 function RedeemContent() {
@@ -45,58 +39,64 @@ function RedeemContent() {
   const [saving, setSaving] = useState(false)
   const [interestPayments, setInterestPayments] = useState<InterestPayment[]>([])
   const [form, setForm] = useState({
-    redeem_date: getLocalDateValue(),
+    redeem_date: getBangkokDateInputValue(),
     interest_last: '',
+    remark: '',
   })
 
-  async function loadPawnById(pawnId: string) {
-    setLoadingPawn(true)
+  const loadInterests = useCallback(async (pawnId: string) => {
+    try {
+      const response = await fetch(`/api/interest-payments?pawn_id=${encodeURIComponent(pawnId)}`, { cache: 'no-store' })
+      const payload = await response.json()
+      return response.ok ? (payload?.payments || []) as InterestPayment[] : []
+    } catch {
+      return []
+    }
+  }, [])
+
+  const loadPawnById = useCallback(async (pawnId: string) => {
     try {
       const response = await fetch(`/api/pawns/${encodeURIComponent(pawnId)}`, { cache: 'no-store' })
       const payload = await response.json()
       if (response.ok && payload?.pawn) {
         const pawn = payload.pawn as PawnRow
-        setSelected(pawn)
-        await loadInterests(pawn.id)
-        setStep('upload')
-      } else {
-        setSelected(null)
+        return { pawn, interests: await loadInterests(pawn.id), step: 'upload' as const }
       }
-    } finally {
-      setLoadingPawn(false)
+      return { pawn: null, interests: [], step: 'select' as const }
+    } catch {
+      return { pawn: null, interests: [], step: 'select' as const }
     }
-  }
+  }, [loadInterests])
 
-  async function loadActivePawns() {
+  const loadActivePawns = useCallback(async () => {
     try {
       const response = await fetch('/api/pawns?filter=active&tx_status=active', { cache: 'no-store' })
       const payload = await response.json()
-      if (response.ok) setPawns((payload?.pawns || []) as PawnRow[])
+      return response.ok ? (payload?.pawns || []) as PawnRow[] : []
     } catch {
-      setPawns([])
+      return []
     }
-  }
-
-  async function loadInterests(pawnId: string) {
-    try {
-      const response = await fetch(`/api/interest-payments?pawn_id=${encodeURIComponent(pawnId)}`, { cache: 'no-store' })
-      const payload = await response.json()
-      if (response.ok) setInterestPayments((payload?.payments || []) as InterestPayment[])
-    } catch {
-      setInterestPayments([])
-    }
-  }
+  }, [])
 
   useEffect(() => {
-    void loadActivePawns()
+    let active = true
+    void loadActivePawns().then((nextPawns) => {
+      if (active) setPawns(nextPawns)
+    })
     if (pawnIdFromUrl) {
-      void loadPawnById(pawnIdFromUrl)
+      void loadPawnById(pawnIdFromUrl).then((result) => {
+        if (!active) return
+        setSelected(result.pawn)
+        setInterestPayments(result.interests)
+        setStep(result.step)
+      }).finally(() => { if (active) setLoadingPawn(false) })
     }
-  }, [pawnIdFromUrl])
+    return () => { active = false }
+  }, [loadActivePawns, loadPawnById, pawnIdFromUrl])
 
   async function selectPawn(pawn: PawnRow) {
     setSelected(pawn)
-    await loadInterests(pawn.id)
+    setInterestPayments(await loadInterests(pawn.id))
     setStep('upload')
   }
 
@@ -129,6 +129,7 @@ function RedeemContent() {
           total_return: selected.amount + interestTotal,
           pawn_slip_url: pawnSlipUrl,
           transfer_slip_url: transferSlipUrl,
+          remark: form.remark.trim(),
         }),
       })
       const payload = await response.json().catch(() => ({}))
@@ -223,7 +224,7 @@ function RedeemContent() {
       <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>1. อัปรูปตั๋วจำนำ (ถ้ามี)</div>
       {pawnPreview ? (
         <div style={{ position: 'relative', marginBottom: 14 }}>
-          <img src={pawnPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 180, objectFit: 'contain', background: 'var(--black-800)', display: 'block' }} alt="pawn" />
+          <Image unoptimized width={1200} height={800} src={pawnPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 180, objectFit: 'contain', background: 'var(--black-800)', display: 'block' }} alt="pawn" />
           <button onClick={() => { setPawnPreview(''); setPawnImage(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer' }}>×</button>
         </div>
       ) : (
@@ -239,10 +240,10 @@ function RedeemContent() {
         </div>
       )}
 
-      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>2. สลิปโอนเงินคืน</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>2. หลักฐานการคืนเงิน (ถ้ามี)</div>
       {transferPreview ? (
         <div style={{ position: 'relative', marginBottom: 14 }}>
-          <img src={transferPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 180, objectFit: 'contain', background: 'var(--black-800)', display: 'block' }} alt="transfer" />
+          <Image unoptimized width={1200} height={800} src={transferPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 180, objectFit: 'contain', background: 'var(--black-800)', display: 'block' }} alt="transfer" />
           <button onClick={() => { setTransferPreview(''); setTransferImage(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer' }}>×</button>
         </div>
       ) : (
@@ -260,6 +261,20 @@ function RedeemContent() {
 
       <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>3. ดอกเบี้ยงวดสุดท้าย</div>
       <input className="input-field" type="number" placeholder="฿ จำนวนดอก" value={form.interest_last} onChange={(e) => setForm({ ...form, interest_last: e.target.value })} style={{ marginBottom: 12 }} />
+      <div style={{ marginBottom: 16 }}>
+        <label htmlFor="redemption-remark" style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>หมายเหตุการรับเงินคืน / การนำเงินไปใช้ต่อ (ถ้ามี)</label>
+        <textarea
+          id="redemption-remark"
+          className="input-field"
+          value={form.remark}
+          maxLength={1000}
+          rows={3}
+          onChange={(event) => setForm((current) => ({ ...current, remark: event.target.value }))}
+          placeholder="เช่น เงินคืน 40,000 บาท นำไปเปิดตั๋วใหม่ #24190 หรือรับเป็นเงินสด"
+          style={{ resize: 'vertical', minHeight: 88 }}
+        />
+        <div style={{ textAlign: 'right', color: 'var(--text-muted)', fontSize: 12, marginTop: 4 }}>{form.remark.length}/1000</div>
+      </div>
       <div style={{ marginBottom: 16 }}>
         <ThaiDatePicker
           label="วันที่ไถ่ถอน"

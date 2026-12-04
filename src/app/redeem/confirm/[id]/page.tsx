@@ -1,6 +1,7 @@
 'use client'
+import Image from 'next/image'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
@@ -14,6 +15,7 @@ type RedemptionRow = {
   pawn_id: string
   redeem_date: string
   interest_total: number
+  remark: string | null
   pawn_slip_url: string | null
   transfer_slip_url: string | null
 }
@@ -36,30 +38,36 @@ export default function ConfirmRedeem() {
   const [confirming, setConfirming] = useState(false)
   const [viewImg, setViewImg] = useState('')
 
-  async function loadData() {
-    try {
-      const response = await fetch(`/api/redemptions/${encodeURIComponent(String(id))}`, { cache: 'no-store' })
-      const payload = await response.json()
-      if (!response.ok) {
-        throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
-      }
-      setPawn((payload?.pawn as PawnRow | null) || null)
-      setRedemption((payload?.redemption as RedemptionRow | null) || null)
-    } catch {
-      setPawn(null)
-      setRedemption(null)
-    } finally {
-      setLoading(false)
+  const loadData = useCallback(async () => {
+    const response = await fetch(`/api/redemptions/${encodeURIComponent(String(id))}`, { cache: 'no-store' })
+    const payload = await response.json()
+    if (!response.ok) throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
+    return {
+      pawn: (payload?.pawn as PawnRow | null) || null,
+      redemption: (payload?.redemption as RedemptionRow | null) || null,
     }
-  }
+  }, [id])
 
   useEffect(() => {
     if (user?.role === 'viewer') {
       router.replace('/')
       return
     }
-    void loadData()
-  }, [])
+    let active = true
+    void loadData().then((result) => {
+      if (!active) return
+      setPawn(result.pawn)
+      setRedemption(result.redemption)
+    }).catch(() => {
+      if (active) {
+        setPawn(null)
+        setRedemption(null)
+      }
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [loadData, router, user?.role])
 
   async function handleConfirm() {
     if (!redemption || !pawn) return
@@ -100,7 +108,7 @@ export default function ConfirmRedeem() {
     <main className="page-container">
       {viewImg && (
         <div onClick={() => setViewImg('')} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.97)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <img src={viewImg} style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} alt="preview" />
+          <Image unoptimized width={1200} height={800} src={viewImg} style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} alt="preview" />
           <button onClick={() => setViewImg('')} style={{ position: 'absolute', top: 20, right: 20, background: 'rgba(255,255,255,0.2)', border: 'none', color: '#fff', borderRadius: 99, width: 44, height: 44, fontSize: 22, cursor: 'pointer' }}>×</button>
         </div>
       )}
@@ -125,6 +133,7 @@ export default function ConfirmRedeem() {
           <span>ดอกรวมทั้งหมด</span>
           <span style={{ color: 'var(--gold-light)', fontWeight: 700 }}>+฿{fmt(redemption.interest_total)}</span>
         </div>
+        {redemption.remark ? <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 14, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong style={{ color: 'var(--gold-light)' }}>หมายเหตุ:</strong> {redemption.remark}</div> : null}
       </div>
 
       <div className="card" style={{ marginBottom: 20 }}>
@@ -134,7 +143,7 @@ export default function ConfirmRedeem() {
             <div onClick={() => setViewImg(redemption.pawn_slip_url || '')} style={{ cursor: 'pointer' }}>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>ตั๋วจำนำ</div>
               <div style={{ position: 'relative' }}>
-                <img src={redemption.pawn_slip_url} style={{ width: '100%', height: 100, borderRadius: 10, objectFit: 'cover', background: 'var(--black-700)' }} alt="pawn" />
+                <Image unoptimized width={1200} height={800} src={redemption.pawn_slip_url} style={{ width: '100%', height: 100, borderRadius: 10, objectFit: 'cover', background: 'var(--black-700)' }} alt="pawn" />
                 <div style={{ position: 'absolute', inset: 0, borderRadius: 10, background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>🔍</div>
               </div>
             </div>
@@ -143,7 +152,7 @@ export default function ConfirmRedeem() {
             <div onClick={() => setViewImg(redemption.transfer_slip_url || '')} style={{ cursor: 'pointer' }}>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>สลิปโอนเงิน</div>
               <div style={{ position: 'relative' }}>
-                <img src={redemption.transfer_slip_url} style={{ width: '100%', height: 100, borderRadius: 10, objectFit: 'cover', background: 'var(--black-700)' }} alt="transfer" />
+                <Image unoptimized width={1200} height={800} src={redemption.transfer_slip_url} style={{ width: '100%', height: 100, borderRadius: 10, objectFit: 'cover', background: 'var(--black-700)' }} alt="transfer" />
                 <div style={{ position: 'absolute', inset: 0, borderRadius: 10, background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20 }}>🔍</div>
               </div>
             </div>

@@ -61,7 +61,8 @@ export async function GET(request: NextRequest) {
       }
 
       if (search) {
-        query = query.ilike('ticket_no', `%${search}%`)
+        const escapedSearch = search.replace(/[\\%_]/g, '\\$&')
+        query = query.ilike('ticket_no', `%${escapedSearch}%`)
       }
 
       const { data: pawns, error } = await query

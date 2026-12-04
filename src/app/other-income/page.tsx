@@ -1,8 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
+import ThaiDatePicker from '@/components/ThaiDatePicker'
+import { getBangkokDateInputValue, toThaiDateShort } from '@/lib/utils'
 import { pingPushDispatch } from '@/lib/push-client'
 import { errorMessage, parsePositiveMoney, requireDate } from '@/lib/validation'
 
@@ -22,30 +24,32 @@ export default function OtherIncome() {
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
-    income_date: new Date().toISOString().split('T')[0],
+    income_date: getBangkokDateInputValue(),
     amount: '',
     source: '',
     note: '',
   })
 
-  useEffect(() => {
-    void loadData()
+  const loadData = useCallback(async () => {
+    const response = await fetch('/api/other-income', { cache: 'no-store' })
+    const payload = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(typeof payload?.error === 'string' ? payload.error : 'โหลดข้อมูลไม่สำเร็จ')
+    }
+    return Array.isArray(payload.list) ? payload.list as OtherIncomeRow[] : []
   }, [])
 
-  async function loadData() {
-    try {
-      const response = await fetch('/api/other-income', { cache: 'no-store' })
-      const payload = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        throw new Error(typeof payload?.error === 'string' ? payload.error : 'โหลดข้อมูลไม่สำเร็จ')
-      }
-      setList(Array.isArray(payload.list) ? payload.list : [])
-    } catch (error) {
-      showToast({ tone: 'error', title: 'โหลดไม่สำเร็จ', message: errorMessage(error) })
-    } finally {
-      setLoading(false)
-    }
-  }
+  useEffect(() => {
+    let active = true
+    void loadData().then((nextList) => {
+      if (active) setList(nextList)
+    }).catch((error: unknown) => {
+      if (active) showToast({ tone: 'error', title: 'โหลดไม่สำเร็จ', message: errorMessage(error) })
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [loadData, showToast])
 
   async function handleSave() {
     if (!form.amount || !form.source) {
@@ -74,7 +78,7 @@ export default function OtherIncome() {
       }
 
       void pingPushDispatch()
-      setForm({ income_date: new Date().toISOString().split('T')[0], amount: '', source: '', note: '' })
+      setForm({ income_date: getBangkokDateInputValue(), amount: '', source: '', note: '' })
       setShowForm(false)
       showToast({ tone: 'success', title: 'บันทึกสำเร็จ', message: 'เพิ่มรายได้อื่นเรียบร้อยแล้ว' })
       await loadData()
@@ -117,8 +121,7 @@ export default function OtherIncome() {
               <input className="input-field" type="number" placeholder="เช่น 500" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
             </div>
             <div>
-              <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>วันที่</div>
-              <input className="input-field" type="date" value={form.income_date} onChange={(e) => setForm({ ...form, income_date: e.target.value })} />
+              <ThaiDatePicker label="วันที่" value={form.income_date} onChange={(income_date) => setForm((current) => ({ ...current, income_date }))} />
             </div>
             <div>
               <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>หมายเหตุ</div>
@@ -142,7 +145,7 @@ export default function OtherIncome() {
               <div style={{ width: 46, height: 46, borderRadius: 14, background: 'rgba(240,192,64,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, flexShrink: 0 }}>$</div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>{item.source}</div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>{new Date(item.income_date).toLocaleDateString('th-TH')}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>{toThaiDateShort(item.income_date)}</div>
                 {item.note && <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{item.note}</div>}
               </div>
               <div style={{ fontSize: 18, fontWeight: 800, color: 'var(--gold-light)', flexShrink: 0 }}>+฿{fmt(item.amount)}</div>

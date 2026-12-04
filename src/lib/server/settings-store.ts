@@ -1,10 +1,12 @@
 import { createAdminClient } from '@/lib/server/admin'
 import { hashPin, isHashedPin, verifyPin } from '@/lib/server/pin'
 import type { FundOwnerKey } from '@/lib/fund-owner'
+import { DEFAULT_OCR_MODEL_ORDER, normalizeOcrModelOrder, type OcrModelId } from '@/lib/ocr-models'
 
 const OWNER_PIN_TYPE = 'owner_pin_config'
 const AGENT_PIN_TYPE = 'agent_pin_config'
 const PHAT_PIN_TYPE = 'phat_pin_config'
+const OCR_MODEL_ORDER_TYPE = 'ocr_model_order_config'
 const BUDGET_TYPES: Record<FundOwnerKey, string> = {
   tony: 'budget_config_tony',
   louise: 'budget_config_louise',
@@ -107,10 +109,13 @@ export async function ensureSettingsRow() {
 }
 
 export async function loadSettingsState() {
-  const settings = await readSettingsRow()
-  const agentRecord = await loadPinRecord(AGENT_PIN_TYPE)
-  const phatRecord = await loadPinRecord(PHAT_PIN_TYPE)
-  const budgets = await loadBudgetState()
+  const [settings, agentRecord, phatRecord, budgets, ocrModelOrder] = await Promise.all([
+    readSettingsRow(),
+    loadPinRecord(AGENT_PIN_TYPE),
+    loadPinRecord(PHAT_PIN_TYPE),
+    loadBudgetState(),
+    loadOcrModelOrder(),
+  ])
 
   return {
     id: settings?.id || '',
@@ -118,7 +123,38 @@ export async function loadSettingsState() {
     budgets,
     hasAgentPin: Boolean(agentRecord?.record?.hash || agentRecord?.record?.pin || settings?.agent_pin_hash || settings?.agent_pin),
     hasPhatPin: Boolean(phatRecord?.record?.hash || phatRecord?.record?.pin),
+    ocrModelOrder,
   }
+}
+
+export async function loadOcrModelOrder(): Promise<OcrModelId[]> {
+  const current = await loadPinRecord(OCR_MODEL_ORDER_TYPE)
+  if (!current) return [...DEFAULT_OCR_MODEL_ORDER]
+
+  const storedOrder = (current.record as { order?: unknown }).order
+  return normalizeOcrModelOrder(storedOrder)
+}
+
+export async function saveOcrModelOrder(order: OcrModelId[]) {
+  const supabase = createAdminClient()
+  const payload = JSON.stringify({ order: normalizeOcrModelOrder(order), updatedAt: new Date().toISOString() })
+  const current = await loadPinRecord(OCR_MODEL_ORDER_TYPE)
+
+  if (current?.id) {
+    const { error } = await supabase
+      .from('notifications')
+      .update({ message: payload, is_read: true })
+      .eq('id', current.id)
+    if (error) throw error
+    return
+  }
+
+  const { error } = await supabase.from('notifications').insert({
+    type: OCR_MODEL_ORDER_TYPE,
+    message: payload,
+    is_read: true,
+  })
+  if (error) throw error
 }
 
 async function loadBudgetRecord(owner: FundOwnerKey) {

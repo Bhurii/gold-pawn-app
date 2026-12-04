@@ -1,13 +1,14 @@
 'use client'
+import Image from 'next/image'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import { type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
 import { uploadSlip } from '@/lib/slip-storage'
 import ThaiDatePicker from '@/components/ThaiDatePicker'
-import { fmt, toThaiDateLong } from '@/lib/utils'
+import { fmt, getBangkokDateInputValue, toGregorianDateInput, toThaiDateLong } from '@/lib/utils'
 import { errorMessage, parseNonNegativeMoney, requireDate } from '@/lib/validation'
 
 type PawnRow = {
@@ -56,26 +57,28 @@ function RenewContent() {
     principal_paid: '',
     interest: '',
     new_ticket_no: '',
-    new_date: new Date().toISOString().split('T')[0],
+    new_date: getBangkokDateInputValue(),
   })
 
-  async function loadPawn(id: string) {
-    setLoading(true)
-    try {
-      const response = await fetch(`/api/pawns/${encodeURIComponent(id)}`, { cache: 'no-store' })
-      const payload = await response.json()
-      if (!response.ok) throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
-      setPawn((payload?.pawn as PawnRow | null) || null)
-    } catch {
-      setPawn(null)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const loadPawn = useCallback(async (id: string) => {
+    const response = await fetch(`/api/pawns/${encodeURIComponent(id)}`, { cache: 'no-store' })
+    const payload = await response.json()
+    if (!response.ok) throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
+    return (payload?.pawn as PawnRow | null) || null
+  }, [])
 
   useEffect(() => {
-    if (pawnIdFromUrl) void loadPawn(pawnIdFromUrl)
-  }, [pawnIdFromUrl])
+    if (!pawnIdFromUrl) return
+    let active = true
+    void loadPawn(pawnIdFromUrl).then((nextPawn) => {
+      if (active) setPawn(nextPawn)
+    }).catch(() => {
+      if (active) setPawn(null)
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [loadPawn, pawnIdFromUrl])
 
   function toBase64(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -95,8 +98,9 @@ function RenewContent() {
     } else {
       setTicketOcrAmount(null)
     }
-    if (scan.pawn_date) {
-      setForm((current) => ({ ...current, new_date: scan.pawn_date || current.new_date }))
+    const scannedDate = toGregorianDateInput(scan.pawn_date || '')
+    if (scannedDate) {
+      setForm((current) => ({ ...current, new_date: scannedDate }))
     }
 
     if (scan.date_confidence === 'suggested') {
@@ -262,7 +266,7 @@ function RenewContent() {
           <div style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>รูปตั๋วใหม่ / รูปคู่ตั๋ว</div>
           {newTicketPreview ? (
             <div style={{ position: 'relative', marginBottom: 10 }}>
-              <img src={newTicketPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)', display: 'block' }} alt="new ticket" />
+              <Image unoptimized width={1200} height={800} src={newTicketPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)', display: 'block' }} alt="new ticket" />
               <button onClick={() => { setNewTicketPreview(''); setNewTicketImage(null); setTicketOcrAmount(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer', fontSize: 16 }}>×</button>
               {scanning && <div style={{ textAlign: 'center', color: 'var(--gold)', fontSize: 13, marginTop: 6 }}>AI กำลังอ่านข้อมูลตั๋วใหม่...</div>}
             </div>
@@ -313,7 +317,7 @@ function RenewContent() {
           <div style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>สลิปโอนเงิน (ถ้ามี)</div>
           {transferPreview ? (
             <div style={{ position: 'relative', marginBottom: 10 }}>
-              <img src={transferPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)', display: 'block' }} alt="transfer" />
+              <Image unoptimized width={1200} height={800} src={transferPreview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)', display: 'block' }} alt="transfer" />
               <button onClick={() => { setTransferPreview(''); setTransferImage(null); setTransferOcrAmount(null); setTransferOcrNote('') }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer', fontSize: 16 }}>×</button>
             </div>
           ) : (

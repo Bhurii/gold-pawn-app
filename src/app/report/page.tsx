@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { canViewAllFunds, getOwnerScopeOptions, isFundOwnerKey, type FundOwnerKey } from '@/lib/fund-owner'
 import { getSession } from '@/lib/auth'
-import { toThaiDateShort, fmt } from '@/lib/utils'
+import { getBangkokDateInputValue, toThaiDateShort, fmt } from '@/lib/utils'
 import BottomNav from '@/components/BottomNav'
 
 const MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
@@ -28,6 +28,7 @@ type ReportPayload = {
   activeLoansAmount: number
   newPawnsCount: number
   newPawnsAmount: number
+  newPawnDetails: Array<{ ticket: string; amount: number; date: string }>
   monthlyData: number[]
   pawnDetails: PawnDetail[]
   loanDetails: LoanDetail[]
@@ -38,15 +39,21 @@ type ReportCache = ReportPayload & {
 }
 
 type SelectedPeriod = number | 'all'
-const REPORT_CACHE_VERSION = 'v2'
+const REPORT_CACHE_VERSION = 'v3'
+
+function getReportCacheKey(year: number, scope: string, period: SelectedPeriod) {
+  return `report:${REPORT_CACHE_VERSION}:${scope}:${year}:${period === 'all' ? 'all' : period}`
+}
 
 export default function Report() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const session = getSession()
   const defaultScope: FundOwnerKey = session?.user_key || 'tony'
-  const currentYear = new Date().getFullYear()
-  const [selectedPeriod, setSelectedPeriod] = useState<SelectedPeriod>(new Date().getMonth())
+  const bangkokToday = new Date(`${getBangkokDateInputValue()}T00:00:00`)
+  const currentYear = bangkokToday.getFullYear()
+  const currentMonth = bangkokToday.getMonth()
+  const [selectedPeriod, setSelectedPeriod] = useState<SelectedPeriod>(currentMonth)
   const [selectedYear, setSelectedYear] = useState(currentYear)
   const [ownerScope, setOwnerScope] = useState<'all' | FundOwnerKey>(() => {
     const raw = searchParams.get('owner_scope')
@@ -56,21 +63,17 @@ export default function Report() {
   const [report, setReport] = useState<ReportPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [expandPawn, setExpandPawn] = useState(false)
-  const [expandLoan, setExpandLoan] = useState(false)
+  const [expandedDetails, setExpandedDetails] = useState({ context: '', pawn: false, loan: false, newPawns: false })
+  const reportContext = `${selectedYear}:${ownerScope}:${selectedPeriod}`
+  const expandPawn = expandedDetails.context === reportContext && expandedDetails.pawn
+  const expandLoan = expandedDetails.context === reportContext && expandedDetails.loan
+  const expandNewPawns = expandedDetails.context === reportContext && expandedDetails.newPawns
 
   const availableYears = useMemo(() => {
     const firstSupportedYear = 2024
     const lastSupportedYear = currentYear + 1
     return Array.from({ length: lastSupportedYear - firstSupportedYear + 1 }, (_, index) => firstSupportedYear + index)
   }, [currentYear])
-
-  useEffect(() => {
-    const cacheFresh = hydrateFromCache(selectedYear, ownerScope, selectedPeriod)
-    if (!cacheFresh) {
-      void loadYearData(selectedYear, ownerScope, selectedPeriod)
-    }
-  }, [selectedYear, ownerScope, selectedPeriod])
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams.toString())
@@ -82,14 +85,8 @@ export default function Report() {
     }
   }, [ownerScope, router, searchParams])
 
-  useEffect(() => {
-    setExpandPawn(false)
-    setExpandLoan(false)
-  }, [selectedYear, ownerScope, selectedPeriod])
-
-  async function loadYearData(year: number, scope: 'all' | FundOwnerKey, period: SelectedPeriod) {
+  const loadYearData = useCallback(async (year: number, scope: 'all' | FundOwnerKey, period: SelectedPeriod) => {
     setLoadError('')
-    setLoading((current) => (report ? current : true))
     try {
       const monthParam = period === 'all' ? 'all' : String(period)
       const response = await fetch(`/api/report-summary?year=${year}&owner_scope=${encodeURIComponent(scope)}&month=${encodeURIComponent(monthParam)}`, { cache: 'no-store' })
@@ -101,32 +98,47 @@ export default function Report() {
       const nextReport = payload as ReportPayload
       setReport(nextReport)
       if (typeof window !== 'undefined') {
-        window.sessionStorage.setItem(getCacheKey(year, scope, period), JSON.stringify({ ...nextReport, savedAt: Date.now() } satisfies ReportCache))
+        window.sessionStorage.setItem(getReportCacheKey(year, scope, period), JSON.stringify({ ...nextReport, savedAt: Date.now() } satisfies ReportCache))
       }
     } catch {
       setLoadError('โหลดรายงานไม่สำเร็จ กรุณาตรวจการเชื่อมต่อแล้วลองอีกครั้ง')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  function getCacheKey(year: number, scope: string, period: SelectedPeriod) {
-    return `report:${REPORT_CACHE_VERSION}:${scope}:${year}:${period === 'all' ? 'all' : period}`
-  }
-
-  function hydrateFromCache(year: number, scope: string, period: SelectedPeriod) {
-    if (typeof window === 'undefined') return false
-
+  const readFromCache = useCallback((year: number, scope: string, period: SelectedPeriod) => {
+    if (typeof window === 'undefined') return null
     try {
-      const raw = window.sessionStorage.getItem(getCacheKey(year, scope, period))
-      if (!raw) return false
-      const cached = JSON.parse(raw) as ReportCache
-      setReport(cached)
-      setLoading(false)
-      return Date.now() - Number(cached.savedAt || 0) < 60_000
+      const raw = window.sessionStorage.getItem(getReportCacheKey(year, scope, period))
+      if (!raw) return null
+      return JSON.parse(raw) as ReportCache
     } catch {
-      return false
+      return null
     }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => readFromCache(selectedYear, ownerScope, selectedPeriod)).then((cached) => {
+      if (!active) return
+      if (cached) {
+        setReport(cached)
+        setLoading(false)
+      }
+      const cacheFresh = cached && Date.now() - Number(cached.savedAt || 0) < 60_000
+      if (!cacheFresh) void loadYearData(selectedYear, ownerScope, selectedPeriod)
+    })
+    return () => { active = false }
+  }, [loadYearData, ownerScope, readFromCache, selectedPeriod, selectedYear])
+
+  function toggleExpanded(section: 'pawn' | 'loan' | 'newPawns') {
+    setExpandedDetails((current) => {
+      const state = current.context === reportContext
+        ? current
+        : { context: reportContext, pawn: false, loan: false, newPawns: false }
+      return { ...state, [section]: !state[section] }
+    })
   }
 
   const safeReport = report || {
@@ -135,6 +147,7 @@ export default function Report() {
     activeLoansAmount: 0,
     newPawnsCount: 0,
     newPawnsAmount: 0,
+    newPawnDetails: [],
     monthlyData: Array(12).fill(0),
     pawnDetails: [] as PawnDetail[],
     loanDetails: [] as LoanDetail[],
@@ -143,7 +156,7 @@ export default function Report() {
   const filteredPawnDetails = useMemo(() => safeReport.pawnDetails, [safeReport.pawnDetails])
   const filteredLoanDetails = useMemo(() => safeReport.loanDetails, [safeReport.loanDetails])
 
-  const selectedMonthIndex = typeof selectedPeriod === 'number' ? selectedPeriod : new Date().getMonth()
+  const selectedMonthIndex = typeof selectedPeriod === 'number' ? selectedPeriod : currentMonth
   const pawnInterest = filteredPawnDetails.reduce((sum, detail) => sum + detail.amount, 0)
   const loanInterest = filteredLoanDetails.reduce((sum, detail) => sum + detail.amount, 0)
   const totalInterest = pawnInterest + loanInterest
@@ -271,10 +284,17 @@ export default function Report() {
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
-              <div style={{ background: 'rgba(255,255,255,0.07)', borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
+              <button
+                type="button"
+                aria-expanded={expandNewPawns}
+                aria-controls="new-pawn-details"
+                onClick={() => toggleExpanded('newPawns')}
+                style={{ background: 'rgba(255,255,255,0.07)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', textAlign: 'center', color: 'inherit', cursor: 'pointer', font: 'inherit' }}
+              >
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>{newPawnsLabel}</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>{safeReport.newPawnsCount} รายการ</div>
-              </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{expandNewPawns ? 'ซ่อนรายการ' : 'แตะเพื่อดูใบจำนำ'}</div>
+              </button>
               <div style={{ background: 'rgba(255,255,255,0.07)', borderRadius: 12, padding: '10px 12px', textAlign: 'center' }}>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>ยอดรับจำนำใหม่</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold-light)' }}>฿{fmt(safeReport.newPawnsAmount)}</div>
@@ -282,8 +302,33 @@ export default function Report() {
             </div>
           </div>
 
+          <div id="new-pawn-details" className="card" hidden={!expandNewPawns} style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 12 }}>{newPawnsLabel}</div>
+              {safeReport.newPawnDetails.length === 0 ? (
+                <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>ไม่มีรายการรับจำนำใหม่ในช่วงนี้</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {safeReport.newPawnDetails.map((detail) => (
+                    <button
+                      key={`${detail.ticket}:${detail.date}`}
+                      type="button"
+                      onClick={() => router.push(`/pawns?search=${encodeURIComponent(detail.ticket)}&owner_scope=${encodeURIComponent(ownerScope)}`)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', border: 0, borderBottom: '1px solid var(--border)', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}
+                    >
+                      <span aria-hidden="true" style={{ fontSize: 20 }}>🥚</span>
+                      <span style={{ flex: 1 }}>
+                        <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>ตั๋ว #{detail.ticket}</span>
+                        <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{toThaiDateShort(detail.date)}</span>
+                      </span>
+                      <span style={{ color: 'var(--gold-light)', fontWeight: 700 }}>฿{fmt(detail.amount)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+          </div>
+
           <div className="card" style={{ marginBottom: 12 }}>
-            <div onClick={() => setExpandPawn(!expandPawn)} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+            <div onClick={() => toggleExpanded('pawn')} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
               <span style={{ fontSize: 28 }}>🥚</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>ดอกจากจำนำทอง</div>
@@ -315,7 +360,7 @@ export default function Report() {
           </div>
 
           <div className="card" style={{ marginBottom: 12 }}>
-            <div onClick={() => setExpandLoan(!expandLoan)} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
+            <div onClick={() => toggleExpanded('loan')} style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
               <span style={{ fontSize: 28 }}>🍊</span>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16, fontWeight: 700 }}>ดอกจากสินเชื่อ</div>

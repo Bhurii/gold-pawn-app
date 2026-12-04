@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readSessionFromRequest } from '@/lib/server/app-session'
+import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
+import { loadOcrModelOrder } from '@/lib/server/settings-store'
 import { hitRateLimit } from '@/lib/server/rate-limit'
+import { DEFAULT_OCR_MODEL_ORDER, type OcrModelId } from '@/lib/ocr-models'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -12,6 +15,11 @@ type StepLog = {
 }
 
 type OcrMode = 'ticket' | 'transfer'
+type OcrQueueItem = {
+  name: string
+  fn: () => Promise<string>
+  skipOnNoKey?: 'google' | 'or'
+}
 
 const MAX_BASE64_IMAGE_LENGTH = 12_000_000
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'])
@@ -21,7 +29,12 @@ function getClientKey(request: NextRequest) {
 }
 
 function makeTicketPrompt() {
-  const today = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' })
+  const today = new Date().toLocaleDateString('th-TH-u-ca-buddhist', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
   return `อ่านข้อมูลจากรูปตั๋วจำนำทองนี้
 วันนี้คือ ${today}
 
@@ -34,6 +47,7 @@ function makeTicketPrompt() {
 ถ้าวันที่อ่านไม่ชัด แต่พอใช้วันที่วันนี้ช่วยเดา "วันที่ที่น่าจะเป็น" ได้ ให้ใส่ date_confidence = "suggested"
 และใส่ pawn_date เป็นวันที่แนะนำ พร้อม date_note อธิบายสั้น ๆ
 ถ้าวันที่หาไม่ได้จริง ๆ ให้ใส่ date_confidence = "unknown" และ pawn_date = ""
+ถ้าวันที่บนตั๋วเป็น พ.ศ. ให้ลบ 543 ก่อนตอบ โดยทุกวันที่ใน JSON ต้องเป็นปี ค.ศ. รูปแบบ YYYY-MM-DD
 
 ถ้าในรูปมีทั้งใบเก่าและใบใหม่ ให้เน้นอ่าน "ใบใหม่"
 ตอบเป็น JSON เท่านั้น:
@@ -176,33 +190,40 @@ export async function POST(req: NextRequest) {
   const prompt = makePrompt(mode)
   const log: StepLog[] = []
 
-  const queue: Array<{ name: string; fn: () => Promise<string>; skipOnNoKey?: 'google' | 'or' }> = [
-    {
+  const queueById: Record<OcrModelId, OcrQueueItem> = {
+    'gemini-flash': {
       name: 'Gemini 2.5 Flash',
       fn: () => callGemini('gemini-2.5-flash', base64, mimeType, prompt),
       skipOnNoKey: 'google',
     },
-    {
+    'gemini-flash-lite': {
       name: 'Gemini 2.5 Flash Lite',
       fn: () => callGemini('gemini-2.5-flash-lite', base64, mimeType, prompt),
       skipOnNoKey: 'google',
     },
-    {
+    'nemotron-nano': {
       name: 'Nemotron Nano 12B v2 VL',
       fn: () => callOpenRouter('nvidia/nemotron-nano-12b-v2-vl:free', base64, mimeType, prompt),
       skipOnNoKey: 'or',
     },
-    {
+    'gemma-4': {
       name: 'Gemma 4 31B',
       fn: () => callOpenRouter('google/gemma-4-31b-it:free', base64, mimeType, prompt),
       skipOnNoKey: 'or',
     },
-    {
+    'gemini-flash-lite-openrouter': {
       name: 'Gemini 2.5 Flash Lite (OpenRouter)',
       fn: () => callOpenRouter('google/gemini-2.5-flash-lite', base64, mimeType, prompt),
       skipOnNoKey: 'or',
     },
-  ]
+  }
+  let modelOrder = [...DEFAULT_OCR_MODEL_ORDER]
+  try {
+    modelOrder = await getOrSetMemoryCache('api:ocr:model-order', 10000, () => loadOcrModelOrder())
+  } catch (error) {
+    console.warn('Failed to load saved OCR model order; using defaults:', error instanceof Error ? error.message : error)
+  }
+  const queue = modelOrder.map((modelId) => queueById[modelId])
 
   let googleKeyMissing = false
   let openRouterKeyMissing = false

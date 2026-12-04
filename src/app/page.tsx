@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { FUND_OWNER_BADGES } from '@/lib/fund-owner'
@@ -38,58 +38,25 @@ export default function Dashboard() {
   const [pendingRedeemsCount, setPendingRedeemsCount] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [ownerScope, setOwnerScope] = useState<'tony' | 'louise' | 'phat'>(() => {
-    const session = getSession()
-    return session?.user_key || 'tony'
-  })
+  const ownerScope = user?.user_key || 'tony'
 
-  useEffect(() => {
-    const session = getSession()
-    if (session) {
-      setUser(session)
-      setOwnerScope(session.user_key)
-    }
+  const getCacheKey = useCallback((scope: string) => {
+    return `dashboard:home:${scope}`
   }, [])
 
-  useEffect(() => {
-    const cacheFresh = hydrateFromCache(ownerScope)
-    if (!cacheFresh) {
-      void loadDashboard(ownerScope)
-    }
-    router.prefetch('/pawns')
-    router.prefetch('/loans')
-    router.prefetch('/pawn/new')
-  }, [ownerScope, router])
-
-  function getCacheKey(scope: string) {
-    return `dashboard:home:${scope}`
-  }
-
-  function hydrateFromCache(scope: string) {
-    if (typeof window === 'undefined') return false
-
+  const readFromCache = useCallback((scope: string) => {
+    if (typeof window === 'undefined') return null
     try {
       const raw = window.sessionStorage.getItem(getCacheKey(scope))
-      if (!raw) return false
+      if (!raw) return null
       const cached = JSON.parse(raw) as DashboardCache
-      setBudget(Number(cached.budget || 0))
-      setActivePawns(Number(cached.activePawns || 0))
-      setActiveAmount(Number(cached.activeAmount || 0))
-      setActiveLoans(Number(cached.activeLoans || 0))
-      setLoanAmount(Number(cached.loanAmount || 0))
-      setMonthInterest(Number(cached.monthInterest || 0))
-      setPendingPawnsCount(Number(cached.pendingPawnsCount || 0))
-      setPendingRedeemsCount(Number(cached.pendingRedeemsCount || 0))
-      setUser(cached.user || getSession())
-      setLoading(false)
-      return Date.now() - Number(cached.savedAt || 0) < 30_000
+      return cached
     } catch {
-      // Ignore invalid cache and refetch.
-      return false
+      return null
     }
-  }
+  }, [getCacheKey])
 
-  async function loadDashboard(scope: string) {
+  const loadDashboard = useCallback(async (scope: string) => {
     setLoadError('')
     try {
       const response = await fetch(`/api/dashboard?owner_scope=${encodeURIComponent(scope)}`, { cache: 'no-store' })
@@ -116,7 +83,32 @@ export default function Dashboard() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [getCacheKey])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => readFromCache(ownerScope)).then((cached) => {
+      if (!active) return
+      if (cached) {
+        setBudget(Number(cached.budget || 0))
+        setActivePawns(Number(cached.activePawns || 0))
+        setActiveAmount(Number(cached.activeAmount || 0))
+        setActiveLoans(Number(cached.activeLoans || 0))
+        setLoanAmount(Number(cached.loanAmount || 0))
+        setMonthInterest(Number(cached.monthInterest || 0))
+        setPendingPawnsCount(Number(cached.pendingPawnsCount || 0))
+        setPendingRedeemsCount(Number(cached.pendingRedeemsCount || 0))
+        setUser(cached.user || getSession())
+        setLoading(false)
+      }
+      const cacheFresh = cached && Date.now() - Number(cached.savedAt || 0) < 30_000
+      if (!cacheFresh) void loadDashboard(ownerScope)
+    })
+    router.prefetch('/pawns')
+    router.prefetch('/loans')
+    router.prefetch('/pawn/new')
+    return () => { active = false }
+  }, [loadDashboard, ownerScope, readFromCache, router])
 
   const totalInvested = activeAmount + loanAmount
   const remaining = budget - totalInvested
@@ -151,7 +143,7 @@ export default function Dashboard() {
             <div style={{ fontSize: 26, fontWeight: 800, color: 'var(--gold)' }}>ห่านทองคำ</div>
           </div>
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-            สวัสดี {user?.display_name || 'ผู้ใช้'} · {new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}
+            สวัสดี {user?.display_name || 'ผู้ใช้'} · {new Date().toLocaleDateString('th-TH-u-ca-buddhist', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short' })}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

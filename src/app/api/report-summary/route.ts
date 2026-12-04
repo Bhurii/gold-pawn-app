@@ -4,6 +4,7 @@ import { applyFundScopeFilter, resolveFundScope } from '@/lib/server/fund-access
 import { readSessionFromRequest } from '@/lib/server/app-session'
 import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
 import { getBudgetForScope, loadBudgetState } from '@/lib/server/settings-store'
+import { getBangkokDateInputValue } from '@/lib/utils'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -16,7 +17,9 @@ function relationFirst<T>(value: T | T[] | null | undefined) {
 function parseMonth(value: string | null) {
   if (value === 'all') return 'all' as const
   const month = Number(value)
-  return Number.isInteger(month) && month >= 0 && month <= 11 ? month : new Date().getMonth()
+  return Number.isInteger(month) && month >= 0 && month <= 11
+    ? month
+    : Number(getBangkokDateInputValue().slice(5, 7)) - 1
 }
 
 function getMonthRange(year: number, month: number | 'all') {
@@ -29,7 +32,7 @@ function getMonthRange(year: number, month: number | 'all') {
 
   return {
     firstDay: `${year}-${String(month + 1).padStart(2, '0')}-01`,
-    lastDay: new Date(year, month + 1, 0).toISOString().split('T')[0],
+    lastDay: `${year}-${String(month + 1).padStart(2, '0')}-${String(new Date(Date.UTC(year, month + 1, 0)).getUTCDate()).padStart(2, '0')}`,
   }
 }
 
@@ -51,7 +54,7 @@ export async function GET(request: NextRequest) {
   const detailRange = getMonthRange(year, selectedMonth)
 
   const summaryCacheKey = `api:report-summary:annual:${ownerScope}:${year}`
-  const data = await getOrSetMemoryCache(`api:report-summary:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
+  const data = await getOrSetMemoryCache(`api:report-summary:v2:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
     const supabase = createAdminClient()
 
     let interestsSummaryQuery = supabase
@@ -94,7 +97,7 @@ export async function GET(request: NextRequest) {
 
     let newPawnsQuery = supabase
       .from('pawns')
-      .select('amount')
+      .select('ticket_no, pawn_date, amount')
       .is('renewed_from_id', null)
       .gte('pawn_date', detailRange.firstDay)
       .lte('pawn_date', detailRange.lastDay)
@@ -229,6 +232,11 @@ export async function GET(request: NextRequest) {
       activeLoansAmount: (loans || []).reduce((sum, loan) => sum + Number(loan.remaining_principal || 0), 0),
       newPawnsCount: (newPawns || []).length,
       newPawnsAmount: (newPawns || []).reduce((sum, pawn) => sum + Number(pawn.amount || 0), 0),
+      newPawnDetails: (newPawns || []).map((pawn) => ({
+        ticket: pawn.ticket_no,
+        amount: Number(pawn.amount || 0),
+        date: pawn.pawn_date,
+      })).sort((a, b) => b.date.localeCompare(a.date)),
       monthlyData,
       pawnDetails: pawnDetails.sort((a, b) => b.date.localeCompare(a.date)),
       loanDetails: loanDetails.sort((a, b) => b.date.localeCompare(a.date)),

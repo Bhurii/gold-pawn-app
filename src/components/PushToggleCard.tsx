@@ -23,7 +23,7 @@ export default function PushToggleCard({ title = 'แจ้งเตือนแ
 
   useEffect(() => {
     void resolvePushState().then(setState)
-    setIosInstallNeeded(isIosDevice() && !isStandaloneMode())
+    void Promise.resolve().then(() => setIosInstallNeeded(isIosDevice() && !isStandaloneMode()))
   }, [])
 
   async function handleToggle() {

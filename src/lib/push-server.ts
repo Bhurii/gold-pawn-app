@@ -90,6 +90,11 @@ const INTERNAL_NOTIFICATION_TYPES = new Set([
   'push_subscription',
   'agent_pin_config',
   'owner_pin_config',
+  'phat_pin_config',
+  'budget_config_tony',
+  'budget_config_louise',
+  'budget_config_phat',
+  'ocr_model_order_config',
   'push_test_marker',
 ])
 
@@ -396,7 +401,7 @@ export async function dispatchPushSignals() {
   }
 }
 
-export async function createPushTestNotification(_displayName = 'เครื่องนี้') {
+export async function createPushTestNotification() {
   const supabase = supabaseServer()
   await supabase.from('notifications').insert({
     type: 'push_test',

@@ -1,13 +1,14 @@
 'use client'
+import Image from 'next/image'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { FUND_OWNER_BADGES, FUND_OWNER_BADGE_STYLES, type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
 import { assertImageFile, uploadSlip } from '@/lib/slip-storage'
-import { fmt, toThaiDateShort } from '@/lib/utils'
+import { fmt, getBangkokDateInputValue, toThaiDateShort } from '@/lib/utils'
 import { errorMessage, parsePositiveMoney, requireDate } from '@/lib/validation'
 
 type PawnRow = {
@@ -16,13 +17,6 @@ type PawnRow = {
   pawn_date: string
   amount: number
   fund_owner?: FundOwnerKey
-}
-
-function getLocalDateValue() {
-  const today = new Date()
-  const month = String(today.getMonth() + 1).padStart(2, '0')
-  const day = String(today.getDate()).padStart(2, '0')
-  return `${today.getFullYear()}-${month}-${day}`
 }
 
 function OwnerBadge({ owner }: { owner: FundOwnerKey }) {
@@ -57,12 +51,11 @@ function InterestContent() {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     amount: '',
-    payment_date: getLocalDateValue(),
+    payment_date: getBangkokDateInputValue(),
     note: '',
   })
 
-  async function loadPawns() {
-    setLoadingPawns(true)
+  const loadPawns = useCallback(async () => {
     try {
       if (pawnIdFromUrl) {
         const response = await fetch(`/api/pawns/${encodeURIComponent(pawnIdFromUrl)}`, { cache: 'no-store' })
@@ -72,8 +65,7 @@ function InterestContent() {
         }
 
         const row = (payload?.pawn || null) as PawnRow | null
-        setPawns(row ? [row] : [])
-        setSelected(row)
+        return { pawns: row ? [row] : [], selected: row }
       } else {
         const params = new URLSearchParams({
           filter: 'active',
@@ -85,19 +77,23 @@ function InterestContent() {
           throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
         }
 
-        setPawns((payload?.pawns || []) as PawnRow[])
+        return { pawns: (payload?.pawns || []) as PawnRow[], selected: null }
       }
     } catch {
-      setPawns([])
-      setSelected(null)
-    } finally {
-      setLoadingPawns(false)
+      return { pawns: [], selected: null }
     }
-  }
+  }, [pawnIdFromUrl])
 
   useEffect(() => {
-    void loadPawns()
-  }, [pawnIdFromUrl])
+    let active = true
+    void loadPawns().then((result) => {
+      if (!active) return
+      setPawns(result.pawns)
+      setSelected(result.selected)
+      setLoadingPawns(false)
+    })
+    return () => { active = false }
+  }, [loadPawns])
 
   function handleFile(file: File | undefined) {
     if (!file) return
@@ -231,7 +227,7 @@ function InterestContent() {
                 <div style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>สลิปโอนเงิน</div>
                 {preview ? (
                   <div style={{ position: 'relative' }}>
-                    <img src={preview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)' }} alt="slip" />
+                    <Image unoptimized width={1200} height={800} src={preview} style={{ width: '100%', borderRadius: 14, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)' }} alt="slip" />
                     <button onClick={() => { setPreview(''); setImage(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer', fontSize: 16 }}>×</button>
                   </div>
                 ) : (

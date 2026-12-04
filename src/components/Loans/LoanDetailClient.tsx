@@ -1,8 +1,10 @@
 'use client'
+import Image from 'next/image'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import ActionAuditPanel from '@/components/ActionAuditPanel'
+import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
 import { getReadableUserName } from '@/lib/fund-owner'
@@ -10,6 +12,7 @@ import { pingPushDispatch } from '@/lib/push-client'
 import { assertImageFile, uploadSlip } from '@/lib/slip-storage'
 import type { LoanDetailData, LoanRow, LoanTxnRow } from '@/lib/server/loan-detail'
 import { errorMessage, parsePositiveMoney, requireDate } from '@/lib/validation'
+import { getBangkokDateInputValue, toGregorianDateInput, toThaiDateShort } from '@/lib/utils'
 
 type TxnType = 'interest' | 'principal_payment' | 'close'
 
@@ -18,7 +21,7 @@ type Props = {
   initialData: LoanDetailData
 }
 
-const EMPTY_FORM = { amount: '', date: new Date().toISOString().split('T')[0], note: '' }
+const EMPTY_FORM = { amount: '', date: getBangkokDateInputValue(), note: '' }
 
 export default function LoanDetailClient({ loanId, initialData }: Props) {
   const router = useRouter()
@@ -41,37 +44,26 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
   const [actionRemark, setActionRemark] = useState('')
   const [actionSaving, setActionSaving] = useState(false)
 
-  useEffect(() => {
-    saveCache(initialData)
-    hydrateFromCache()
-    void loadData()
+  const getCacheKey = useCallback(() => {
+    return `loan-detail:${loanId}`
   }, [loanId])
 
-  function getCacheKey() {
-    return `loan-detail:${loanId}`
-  }
-
-  function hydrateFromCache() {
-    if (typeof window === 'undefined') return
-
+  const readFromCache = useCallback(() => {
+    if (typeof window === 'undefined') return null
     try {
       const raw = window.sessionStorage.getItem(getCacheKey())
-      if (!raw) return
-      const cached = JSON.parse(raw) as LoanDetailData
-      setLoan(cached.loan || null)
-      setTxns(cached.txns || [])
-      setAudits(cached.audits || [])
+      return raw ? JSON.parse(raw) as LoanDetailData : null
     } catch {
-      // Ignore invalid cache.
+      return null
     }
-  }
+  }, [getCacheKey])
 
-  function saveCache(nextCache: LoanDetailData) {
+  const saveCache = useCallback((nextCache: LoanDetailData) => {
     if (typeof window === 'undefined') return
     window.sessionStorage.setItem(getCacheKey(), JSON.stringify(nextCache))
-  }
+  }, [getCacheKey])
 
-  async function loadData() {
+  const fetchData = useCallback(async () => {
     try {
       const response = await fetch(`/api/loans/${loanId}`, { cache: 'no-store' })
       const payload = await response.json()
@@ -85,14 +77,34 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
         audits: (payload?.audits as LoanDetailData['audits'] | null) || [],
       }
 
-      setLoan(nextData.loan)
-      setTxns(nextData.txns)
-      setAudits(nextData.audits)
-      saveCache(nextData)
+      return nextData
     } catch {
-      // Keep current data on background refresh failure.
+      return null
     }
-  }
+  }, [loanId])
+
+  const applyData = useCallback((nextData: LoanDetailData | null) => {
+    if (!nextData) return
+    setLoan(nextData.loan)
+    setTxns(nextData.txns)
+    setAudits(nextData.audits)
+    saveCache(nextData)
+  }, [saveCache])
+
+  const loadData = useCallback(async () => {
+    applyData(await fetchData())
+  }, [applyData, fetchData])
+
+  useEffect(() => {
+    saveCache(initialData)
+    void Promise.resolve().then(readFromCache).then((cached) => {
+      if (!cached) return
+      setLoan(cached.loan || null)
+      setTxns(cached.txns || [])
+      setAudits(cached.audits || [])
+    })
+    void fetchData().then(applyData)
+  }, [applyData, fetchData, initialData, readFromCache, saveCache])
 
   function handleFile(file: File | undefined) {
     if (!file) return
@@ -117,7 +129,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
     setEditingTxn(txn)
     setEditForm({
       amount: String(txn.amount || ''),
-      date: txn.transaction_date || '',
+      date: toGregorianDateInput(txn.transaction_date || ''),
       note: txn.note || '',
     })
     setActionRemark('')
@@ -296,7 +308,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
     <main className="page-container">
       {viewImg ? (
         <div onClick={() => setViewImg('')} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.95)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-          <img src={viewImg} alt="slip" style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} />
+          <Image unoptimized width={1200} height={800} src={viewImg} alt="slip" style={{ maxWidth: '100%', maxHeight: '90dvh', borderRadius: 12, objectFit: 'contain' }} />
           <button onClick={() => setViewImg('')} style={{ position: 'absolute', top: 20, right: 20, background: 'rgba(255,255,255,0.15)', border: 'none', color: '#fff', borderRadius: 99, width: 40, height: 40, fontSize: 20, cursor: 'pointer' }}>×</button>
         </div>
       ) : null}
@@ -317,8 +329,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
                   </div>
                 ) : null}
                 <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>วันที่ทำรายการ</div>
-                  <input className="input-field" type="date" value={editForm.date} onChange={(event) => setEditForm((current) => ({ ...current, date: event.target.value }))} />
+                  <ThaiDatePicker label="วันที่ทำรายการ" value={editForm.date} onChange={(date) => setEditForm((current) => ({ ...current, date }))} />
                 </div>
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>หมายเหตุ</div>
@@ -415,8 +426,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
             </div>
           )}
           <div style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>วันที่</div>
-            <input className="input-field" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <ThaiDatePicker label="วันที่" value={form.date} onChange={(date) => setForm((current) => ({ ...current, date }))} />
           </div>
           <div style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 6 }}>หมายเหตุ</div>
@@ -426,7 +436,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
             <div style={{ fontSize: 14, color: 'var(--text-muted)', marginBottom: 8 }}>สลิปโอนเงิน</div>
             {preview ? (
               <div style={{ position: 'relative' }}>
-                <img src={preview} onClick={() => setViewImg(preview)} style={{ width: '100%', borderRadius: 12, maxHeight: 160, objectFit: 'contain', background: 'var(--black-700)', cursor: 'pointer' }} alt="slip" />
+                <Image unoptimized width={1200} height={800} src={preview} onClick={() => setViewImg(preview)} style={{ width: '100%', borderRadius: 12, maxHeight: 160, objectFit: 'contain', background: 'var(--black-700)', cursor: 'pointer' }} alt="slip" />
                 <button onClick={() => { setPreview(''); setImage(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 30, height: 30, cursor: 'pointer', fontSize: 16 }}>×</button>
               </div>
             ) : (
@@ -462,7 +472,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
             {txns.map((txn, index) => (
               <div key={txn.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderBottom: index < txns.length - 1 ? '0.5px solid var(--border)' : 'none' }}>
                 {txn.slip_url ? (
-                  <img src={txn.slip_url} onClick={() => setViewImg(txn.slip_url || '')} style={{ width: 50, height: 50, borderRadius: 8, objectFit: 'cover', cursor: 'pointer', flexShrink: 0, background: 'var(--black-700)' }} alt="slip" />
+                  <Image unoptimized width={1200} height={800} src={txn.slip_url} onClick={() => setViewImg(txn.slip_url || '')} style={{ width: 50, height: 50, borderRadius: 8, objectFit: 'cover', cursor: 'pointer', flexShrink: 0, background: 'var(--black-700)' }} alt="slip" />
                 ) : (
                   <div style={{ width: 50, height: 50, borderRadius: 8, background: 'var(--black-700)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 20, flexShrink: 0 }}>
                     {txn.type === 'principal' ? '💵' : txn.type === 'interest' ? '✂️' : txn.type === 'principal_payment' ? '💰' : '✅'}
@@ -470,7 +480,7 @@ export default function LoanDetailClient({ loanId, initialData }: Props) {
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15, fontWeight: 600 }}>{txnTypeLabel[txn.type] || txn.type}</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{new Date(txn.transaction_date).toLocaleDateString('th-TH')}</div>
+                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{toThaiDateShort(txn.transaction_date)}</div>
                   {txn.note ? <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{txn.note}</div> : null}
                   {txn.type !== 'principal' ? (
                     <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>

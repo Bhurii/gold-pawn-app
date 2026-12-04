@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import ThaiDatePicker from '@/components/ThaiDatePicker'
+import { getBangkokDateInputValue } from '@/lib/utils'
 import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
 import { FUND_OWNER_BADGES, FUND_OWNER_LABELS, getAccessibleFundOwners, getDefaultFundOwner, type FundOwnerKey } from '@/lib/fund-owner'
@@ -17,7 +19,7 @@ export default function NewLoan() {
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({
     borrower_name: '',
-    start_date: new Date().toISOString().split('T')[0],
+    start_date: getBangkokDateInputValue(),
     principal: '',
     interest_rate: '',
     notes: '',
@@ -93,8 +95,7 @@ export default function NewLoan() {
           <input className="input-field" placeholder="เช่น นาย ก. สมใจ" value={form.borrower_name} onChange={(e) => setForm({ ...form, borrower_name: e.target.value })} />
         </div>
         <div>
-          <div style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>วันที่ปล่อยกู้</div>
-          <input className="input-field" type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />
+          <ThaiDatePicker label="วันที่ปล่อยกู้" value={form.start_date} onChange={(start_date) => setForm((current) => ({ ...current, start_date }))} />
         </div>
         <div>
           <div style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 8, fontWeight: 600 }}>จำนวนเงินกู้ (บาท)</div>

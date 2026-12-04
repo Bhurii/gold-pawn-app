@@ -1,4 +1,5 @@
 'use client'
+import Image from 'next/image'
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -8,7 +9,7 @@ import { getSession } from '@/lib/auth'
 import { FUND_OWNER_BADGES, getAccessibleFundOwners, getDefaultFundOwner, type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
 import { assertImageFile, uploadSlip } from '@/lib/slip-storage'
-import { fmt, toThaiDateShort } from '@/lib/utils'
+import { fmt, toGregorianDateInput, toThaiDateShort } from '@/lib/utils'
 import { errorMessage, parsePositiveMoney, requireDate } from '@/lib/validation'
 
 type ExistingPawn = {
@@ -86,7 +87,7 @@ export default function NewPawn() {
         const ticketNo = json.data.ticket_no?.toString().trim() || ''
         setForm({
           ticket_no: ticketNo,
-          pawn_date: json.data.pawn_date || '',
+          pawn_date: toGregorianDateInput(json.data.pawn_date || ''),
           amount: json.data.amount?.toString() || '',
         })
         setScanned(true)
@@ -195,7 +196,7 @@ export default function NewPawn() {
 
       {preview ? (
         <div style={{ marginBottom: 16, position: 'relative' }}>
-          <img src={preview} alt="ticket" style={{ width: '100%', borderRadius: 16, maxHeight: 260, objectFit: 'contain', background: 'var(--black-700)' }} />
+          <Image unoptimized width={1200} height={800} src={preview} alt="ticket" style={{ width: '100%', borderRadius: 16, maxHeight: 260, objectFit: 'contain', background: 'var(--black-700)' }} />
           <button onClick={() => { setPreview(''); setImage(null); setScanned(false); setExistingPawn(null) }} style={{ position: 'absolute', top: 8, right: 8, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 99, width: 32, height: 32, cursor: 'pointer', fontSize: 16 }}>×</button>
         </div>
       ) : (

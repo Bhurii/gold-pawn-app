@@ -1,4 +1,5 @@
 'use client'
+import Image from 'next/image'
 
 import type { ReactNode } from 'react'
 import { useState } from 'react'
@@ -131,7 +132,7 @@ export default function PawnChecklist({
 
       <ExpandRow done={hasTicket} pending={false} label="📄 ตั๋วจำนำ" expanded={expandTicket} onToggle={() => setExpandTicket(!expandTicket)}>
         {hasTicket ? (
-          <img
+          <Image unoptimized width={1200} height={800}
             src={pawn.pawn_slip_url!}
             onClick={() => onViewImg(pawn.pawn_slip_url!)}
             loading="lazy"
@@ -163,7 +164,7 @@ export default function PawnChecklist({
             {transferSlips.map((item) => (
               <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 {item.slip_url ? (
-                  <img
+                  <Image unoptimized width={1200} height={800}
                     src={item.slip_url}
                     onClick={() => onViewImg(item.slip_url!)}
                     loading="lazy"
@@ -193,7 +194,7 @@ export default function PawnChecklist({
                 <div key={item.id} style={{ paddingBottom: 8, borderBottom: index < interests.length - 1 ? '0.5px solid var(--border)' : 'none' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {item.slip_url ? (
-                      <img src={item.slip_url!} onClick={() => onViewImg(item.slip_url!)} loading="lazy" style={{ width: 50, height: 50, borderRadius: 8, objectFit: 'cover', cursor: 'pointer', flexShrink: 0 }} alt="interest" />
+                      <Image unoptimized width={1200} height={800} src={item.slip_url!} onClick={() => onViewImg(item.slip_url!)} loading="lazy" style={{ width: 50, height: 50, borderRadius: 8, objectFit: 'cover', cursor: 'pointer', flexShrink: 0 }} alt="interest" />
                     ) : (
                       <div style={{ width: 50, height: 50, borderRadius: 8, background: 'var(--black-700)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>✂️</div>
                     )}
@@ -253,10 +254,11 @@ export default function PawnChecklist({
             <span style={{ color: 'var(--text-muted)' }}>ดอกรวม</span>
             <span style={{ color: 'var(--gold-light)', fontWeight: 700 }}>+฿{fmt(redemption.interest_total)}</span>
           </div>
+          {redemption.remark ? <div style={{ marginBottom: 12, padding: 10, borderRadius: 10, background: 'rgba(242,201,76,0.06)', color: 'var(--text-secondary)', fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong style={{ color: 'var(--gold-light)' }}>หมายเหตุ:</strong> {redemption.remark}</div> : null}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {redemption.pawn_slip_url ? (
               <div onClick={() => onViewImg(redemption.pawn_slip_url!)} style={{ cursor: 'pointer', position: 'relative' }}>
-                <img src={redemption.pawn_slip_url!} loading="lazy" style={{ width: '100%', height: 80, borderRadius: 10, objectFit: 'cover' }} alt="redeem pawn" />
+                <Image unoptimized width={1200} height={800} src={redemption.pawn_slip_url!} loading="lazy" style={{ width: '100%', height: 80, borderRadius: 10, objectFit: 'cover' }} alt="redeem pawn" />
                 <div style={{ position: 'absolute', inset: 0, borderRadius: 10, background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>🔍</div>
               </div>
             ) : (
@@ -273,7 +275,7 @@ export default function PawnChecklist({
             )}
             {redemption.transfer_slip_url ? (
               <div onClick={() => onViewImg(redemption.transfer_slip_url!)} style={{ cursor: 'pointer', position: 'relative' }}>
-                <img src={redemption.transfer_slip_url!} loading="lazy" style={{ width: '100%', height: 80, borderRadius: 10, objectFit: 'cover' }} alt="redeem transfer" />
+                <Image unoptimized width={1200} height={800} src={redemption.transfer_slip_url!} loading="lazy" style={{ width: '100%', height: 80, borderRadius: 10, objectFit: 'cover' }} alt="redeem transfer" />
                 <div style={{ position: 'absolute', inset: 0, borderRadius: 10, background: 'rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>🔍</div>
               </div>
             ) : (

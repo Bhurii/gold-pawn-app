@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import BottomNav from '@/components/BottomNav'
 import { getSession } from '@/lib/auth'
+import { toThaiDateShort } from '@/lib/utils'
 import {
   canViewAllFunds,
   FUND_OWNER_BADGES,
@@ -28,6 +29,10 @@ type LoanRow = {
 type LoanListCache = {
   loans: LoanRow[]
   savedAt: number
+}
+
+function getLoanCacheKey(nextFilter: 'all' | 'active' | 'closed', nextScope: string) {
+  return `loan-list:${nextScope}:${nextFilter}`
 }
 
 function OwnerBadge({ owner }: { owner: FundOwnerKey }) {
@@ -65,31 +70,23 @@ export default function LoanList() {
   const defaultScope: 'all' | FundOwnerKey = canViewAllFunds(session) ? 'all' : (session?.user_key || 'tony')
   const [loans, setLoans] = useState<LoanRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [filter, setFilter] = useState<'all' | 'active' | 'closed'>((searchParams.get('filter') as 'all' | 'active' | 'closed') || 'all')
-  const [ownerScope, setOwnerScope] = useState<'all' | FundOwnerKey>(() => {
-    const raw = searchParams.get('owner_scope')
-    if (raw === 'all') return canViewAllFunds(session) ? 'all' : defaultScope
-    return isFundOwnerKey(raw) ? raw : defaultScope
-  })
+  const rawFilter = searchParams.get('filter')
+  const filter: 'all' | 'active' | 'closed' = rawFilter === 'active' || rawFilter === 'closed' ? rawFilter : 'all'
+  const rawOwnerScope = searchParams.get('owner_scope')
+  const ownerScope: 'all' | FundOwnerKey = rawOwnerScope === 'all' && canViewAll
+    ? 'all'
+    : isFundOwnerKey(rawOwnerScope) ? rawOwnerScope : defaultScope
   const scopeChips = useMemo(() => getScopeChips(session), [session])
 
-  useEffect(() => {
-    const nextFilter = searchParams.get('filter')
-    setFilter(nextFilter === 'active' || nextFilter === 'closed' ? nextFilter : 'all')
-    const nextScope = searchParams.get('owner_scope')
-    if ((nextScope === 'all' && canViewAll) || isFundOwnerKey(nextScope)) {
-      setOwnerScope(nextScope)
-      return
-    }
-    setOwnerScope(defaultScope)
-  }, [canViewAll, defaultScope, searchParams])
-
-  useEffect(() => {
-    const cacheFresh = hydrateFromCache(filter, ownerScope)
-    if (!cacheFresh) {
-      void loadLoans()
-    }
-  }, [filter, ownerScope])
+  const updateQuery = useCallback((next: { filter?: 'all' | 'active' | 'closed'; ownerScope?: 'all' | FundOwnerKey }) => {
+    const params = new URLSearchParams(searchParams.toString())
+    const nextFilter = next.filter ?? filter
+    const nextOwnerScope = next.ownerScope ?? ownerScope
+    if (nextFilter === 'all') params.delete('filter')
+    else params.set('filter', nextFilter)
+    params.set('owner_scope', nextOwnerScope)
+    router.replace(`/loans?${params.toString()}`)
+  }, [filter, ownerScope, router, searchParams])
 
   useEffect(() => {
     loans.slice(0, 3).forEach((loan) => {
@@ -98,19 +95,7 @@ export default function LoanList() {
     router.prefetch('/')
   }, [loans, router])
 
-  useEffect(() => {
-    const params = new URLSearchParams()
-    if (filter !== 'all') params.set('filter', filter)
-    params.set('owner_scope', ownerScope)
-    const nextUrl = `/loans?${params.toString()}`
-    const currentUrl = searchParams.toString() ? `/loans?${searchParams.toString()}` : '/loans'
-    if (nextUrl !== currentUrl) {
-      router.replace(nextUrl)
-    }
-  }, [filter, ownerScope, router, searchParams])
-
-  async function loadLoans() {
-    setLoading((current) => (loans.length === 0 ? true : current))
+  const loadLoans = useCallback(async () => {
     try {
       const params = new URLSearchParams()
       if (filter !== 'all') params.set('filter', filter)
@@ -123,33 +108,39 @@ export default function LoanList() {
       const nextLoans = (payload?.loans || []) as LoanRow[]
       setLoans(nextLoans)
       if (typeof window !== 'undefined') {
-        window.sessionStorage.setItem(getCacheKey(filter, ownerScope), JSON.stringify({ loans: nextLoans, savedAt: Date.now() } satisfies LoanListCache))
+        window.sessionStorage.setItem(getLoanCacheKey(filter, ownerScope), JSON.stringify({ loans: nextLoans, savedAt: Date.now() } satisfies LoanListCache))
       }
     } catch {
       setLoans([])
     } finally {
       setLoading(false)
     }
-  }
+  }, [filter, ownerScope])
 
-  function getCacheKey(nextFilter: 'all' | 'active' | 'closed', nextScope: string) {
-    return `loan-list:${nextScope}:${nextFilter}`
-  }
-
-  function hydrateFromCache(nextFilter: 'all' | 'active' | 'closed', nextScope: string) {
-    if (typeof window === 'undefined') return false
+  const readFromCache = useCallback((nextFilter: 'all' | 'active' | 'closed', nextScope: string) => {
+    if (typeof window === 'undefined') return null
     try {
-      const raw = window.sessionStorage.getItem(getCacheKey(nextFilter, nextScope))
-      if (!raw) return false
-      const cached = JSON.parse(raw) as LoanListCache
-      setLoans(cached.loans || [])
-      setLoading(false)
-      return Date.now() - Number(cached.savedAt || 0) < 30_000
+      const raw = window.sessionStorage.getItem(getLoanCacheKey(nextFilter, nextScope))
+      if (!raw) return null
+      return JSON.parse(raw) as LoanListCache
     } catch {
-      // Ignore invalid cache and refetch.
-      return false
+      return null
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void Promise.resolve().then(() => readFromCache(filter, ownerScope)).then((cached) => {
+      if (!active) return
+      if (cached) {
+        setLoans(cached.loans || [])
+        setLoading(false)
+      }
+      const cacheFresh = cached && Date.now() - Number(cached.savedAt || 0) < 30_000
+      if (!cacheFresh) void loadLoans()
+    })
+    return () => { active = false }
+  }, [filter, loadLoans, ownerScope, readFromCache])
 
   const fmt = (value: number) => value.toLocaleString('th-TH')
 
@@ -169,7 +160,7 @@ export default function LoanList() {
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10, fontWeight: 700 }}>เจ้าของเงิน</div>
             <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
               {scopeChips.map(({ value, label }) => (
-                <button key={value} type="button" className="filter-chip" data-active={ownerScope === value} onClick={() => setOwnerScope(value)}>
+                <button key={value} type="button" className="filter-chip" data-active={ownerScope === value} onClick={() => updateQuery({ ownerScope: value })}>
                   {label}
                 </button>
               ))}
@@ -182,7 +173,7 @@ export default function LoanList() {
           {(['all', 'active', 'closed'] as const).map((value) => (
             <button
               key={value}
-              onClick={() => setFilter(value)}
+              onClick={() => updateQuery({ filter: value })}
               className="filter-chip"
               data-active={filter === value}
               type="button"
@@ -205,7 +196,7 @@ export default function LoanList() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 17, fontWeight: 700 }}>{loan.borrower_name}</div>
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>
-                  เริ่ม {new Date(loan.start_date).toLocaleDateString('th-TH')}
+                  เริ่ม {toThaiDateShort(loan.start_date)}
                 </div>
                 <div style={{ marginTop: 4 }}>
                   <OwnerBadge owner={loan.fund_owner || 'tony'} />

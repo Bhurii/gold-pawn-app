@@ -13,16 +13,11 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  async function loadOwnerMode() {
-    const exists = await hasOwnerPin()
-    setOwnerHasPin(exists)
-  }
-
   useEffect(() => {
     void fetchSession().then((user) => {
       if (user) router.replace('/')
     })
-    void loadOwnerMode()
+    void hasOwnerPin().then(setOwnerHasPin)
   }, [router])
 
   function resetForm(nextMode: 'owner' | 'agent' | 'viewer') {

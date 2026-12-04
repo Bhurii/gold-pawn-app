@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (kind === 'test') {
-    await createPushTestNotification(user.display_name)
+    await createPushTestNotification()
   }
 
   const result = await dispatchPushSignals()

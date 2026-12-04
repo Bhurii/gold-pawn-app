@@ -1,12 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import BottomNav from '@/components/BottomNav'
 import PushToggleCard from '@/components/PushToggleCard'
 import { useToast } from '@/components/ToastProvider'
 import { canAccessSettings, clearSession, fetchSession, getSession, isAdmin, type AppUser } from '@/lib/auth'
 import { FUND_OWNER_LABELS, type FundOwnerKey } from '@/lib/fund-owner'
+import { DEFAULT_OCR_MODEL_ORDER, normalizeOcrModelOrder, OCR_MODEL_OPTIONS, type OcrModelId } from '@/lib/ocr-models'
 
 type SettingsPayload = {
   role: 'owner' | 'agent' | 'viewer'
@@ -17,6 +18,7 @@ type SettingsPayload = {
   hasOwnerPin: boolean
   hasAgentPin: boolean
   hasPhatPin: boolean
+  ocrModelOrder: OcrModelId[]
 }
 
 type SettingsCache = {
@@ -48,6 +50,9 @@ export default function SettingsPage() {
   const [savedOwnerPin, setSavedOwnerPin] = useState(false)
   const [savedAgentPin, setSavedAgentPin] = useState(false)
   const [savedPhatPin, setSavedPhatPin] = useState(false)
+  const [ocrModelOrder, setOcrModelOrder] = useState<OcrModelId[]>(DEFAULT_OCR_MODEL_ORDER)
+  const [savingOcrModelOrder, setSavingOcrModelOrder] = useState(false)
+  const [savedOcrModelOrder, setSavedOcrModelOrder] = useState(false)
 
   const admin = useMemo(() => isAdmin(user), [user])
   const visibleBudgetOwners = useMemo<FundOwnerKey[]>(() => {
@@ -55,30 +60,7 @@ export default function SettingsPage() {
     return user ? [user.user_key] : ['tony']
   }, [admin, user])
 
-  useEffect(() => {
-    let active = true
-
-    async function boot() {
-      const session = await fetchSession()
-      if (!active) return
-
-      if (!canAccessSettings(session)) {
-        router.replace('/')
-        return
-      }
-
-      hydrateFromCache()
-      setUser(session)
-      await loadSettings()
-    }
-
-    void boot()
-    return () => {
-      active = false
-    }
-  }, [router])
-
-  function hydrateFromCache() {
+  const hydrateFromCache = useCallback(() => {
     if (typeof window === 'undefined') return
 
     try {
@@ -87,6 +69,7 @@ export default function SettingsPage() {
       const cached = JSON.parse(raw) as SettingsCache
       setUser(cached.user || getSession())
       setSettings(cached.settings || null)
+      setOcrModelOrder(normalizeOcrModelOrder(cached.settings?.ocrModelOrder))
       if (cached.settings?.budgets) {
         setBudgetInputs({
           tony: String(cached.settings.budgets.tony ?? 0),
@@ -98,10 +81,9 @@ export default function SettingsPage() {
     } catch {
       // Ignore invalid cache and refetch.
     }
-  }
+  }, [])
 
-  async function loadSettings() {
-    setLoading((current) => (settings ? current : true))
+  const loadSettings = useCallback(async () => {
     try {
       const response = await fetch('/api/settings/app', { cache: 'no-store' })
       const payload = await response.json()
@@ -111,6 +93,7 @@ export default function SettingsPage() {
 
       const nextSettings = payload as SettingsPayload
       setSettings(nextSettings)
+      setOcrModelOrder(normalizeOcrModelOrder(nextSettings.ocrModelOrder))
       setBudgetInputs({
         tony: String(nextSettings.budgets.tony ?? 0),
         louise: String(nextSettings.budgets.louise ?? 0),
@@ -132,7 +115,26 @@ export default function SettingsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [showToast])
+
+  useEffect(() => {
+    let active = true
+
+    async function boot() {
+      const session = await fetchSession()
+      if (!active) return
+      if (!canAccessSettings(session)) {
+        router.replace('/')
+        return
+      }
+      hydrateFromCache()
+      setUser(session)
+      await loadSettings()
+    }
+
+    void boot()
+    return () => { active = false }
+  }, [hydrateFromCache, loadSettings, router])
 
   async function updateSettings(patch: Record<string, unknown>) {
     const response = await fetch('/api/settings/app', {
@@ -254,6 +256,31 @@ export default function SettingsPage() {
       })
     } finally {
       setSavingPhatPin(false)
+    }
+  }
+
+  function moveOcrModel(modelId: OcrModelId, direction: -1 | 1) {
+    setSavedOcrModelOrder(false)
+    setOcrModelOrder((current) => {
+      const index = current.indexOf(modelId)
+      const nextIndex = index + direction
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current
+      const next = [...current]
+      ;[next[index], next[nextIndex]] = [next[nextIndex], next[index]]
+      return next
+    })
+  }
+
+  async function handleSaveOcrModelOrder() {
+    setSavingOcrModelOrder(true)
+    try {
+      await updateSettings({ ocrModelOrder })
+      setSavedOcrModelOrder(true)
+      showToast({ tone: 'success', title: 'บันทึกลำดับโมเดลแล้ว', message: 'ระบบจะลองโมเดลจากบนลงล่าง' })
+    } catch (error) {
+      showToast({ tone: 'error', title: 'บันทึกไม่สำเร็จ', message: error instanceof Error ? error.message : 'บันทึกลำดับโมเดลไม่สำเร็จ' })
+    } finally {
+      setSavingOcrModelOrder(false)
     }
   }
 
@@ -393,6 +420,37 @@ export default function SettingsPage() {
           </button>
         </div>
       )}
+
+      {admin ? (
+        <section className="card" aria-labelledby="ocr-model-order-title" style={{ marginBottom: 16 }}>
+          <h2 id="ocr-model-order-title" style={{ fontSize: 16, fontWeight: 700, margin: '0 0 6px' }}>ลำดับโมเดล AI อ่านรูป</h2>
+          <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-muted)', marginBottom: 14 }}>
+            ระบบจะลองอ่านจากโมเดลบนสุดก่อน แล้วไล่ลงมาตามลำดับเมื่อโมเดลไม่สำเร็จ โมเดลที่ไม่มี API key จะถูกข้าม
+          </div>
+          <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {ocrModelOrder.map((modelId, index) => {
+              const model = OCR_MODEL_OPTIONS.find((option) => option.id === modelId)
+              if (!model) return null
+              return (
+                <li key={model.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, border: '1px solid var(--border)', borderRadius: 12 }}>
+                  <span style={{ width: 26, height: 26, display: 'grid', placeItems: 'center', borderRadius: 99, background: 'rgba(242,201,76,0.12)', color: 'var(--gold-light)', fontWeight: 800, fontSize: 13 }}>{index + 1}</span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: 14, fontWeight: 700 }}>{model.name}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{model.provider}</span>
+                  </span>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button type="button" className="btn-secondary" aria-label={`เลื่อน ${model.name} ${model.provider} ขึ้น`} onClick={() => moveOcrModel(model.id, -1)} disabled={index === 0 || savingOcrModelOrder} style={{ padding: '7px 10px', minWidth: 38 }}>↑</button>
+                    <button type="button" className="btn-secondary" aria-label={`เลื่อน ${model.name} ${model.provider} ลง`} onClick={() => moveOcrModel(model.id, 1)} disabled={index === ocrModelOrder.length - 1 || savingOcrModelOrder} style={{ padding: '7px 10px', minWidth: 38 }}>↓</button>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+          <button type="button" className="btn-primary" onClick={() => void handleSaveOcrModelOrder()} disabled={savingOcrModelOrder} style={{ marginTop: 14, fontSize: 15 }}>
+            {savingOcrModelOrder ? 'กำลังบันทึก...' : savedOcrModelOrder ? 'บันทึกลำดับแล้ว' : 'บันทึกลำดับโมเดล'}
+          </button>
+        </section>
+      ) : null}
 
       <PushToggleCard />
 

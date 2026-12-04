@@ -168,6 +168,10 @@ export async function POST(request: NextRequest) {
       const totalReturn = ensureNumber(body.total_return, 'Invalid total_return')
       const pawnSlipUrl = typeof body.pawn_slip_url === 'string' ? body.pawn_slip_url : ''
       const transferSlipUrl = typeof body.transfer_slip_url === 'string' ? body.transfer_slip_url : ''
+      const redemptionRemark = typeof body.remark === 'string' ? body.remark.trim() : ''
+      if (redemptionRemark.length > 1000) {
+        return badRequest('หมายเหตุต้องไม่เกิน 1,000 ตัวอักษร')
+      }
 
       const { data: redemptionId, error } = await supabase.rpc('request_pawn_redemption_atomically', {
         p_payload: {
@@ -178,6 +182,7 @@ export async function POST(request: NextRequest) {
           total_return: totalReturn,
           pawn_slip_url: pawnSlipUrl,
           transfer_slip_url: transferSlipUrl,
+          remark: redemptionRemark,
           notification_message: `มีรายการไถ่ถอน ตั๋ว #${pawn.ticket_no} ดอก ฿${interestTotal.toLocaleString('th-TH')} รอยืนยัน`,
           notification_recipients: getNotificationRecipientsForFundOwner(fundOwner).join(','),
         },
