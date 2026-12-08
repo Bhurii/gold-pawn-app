@@ -46,6 +46,7 @@ function InterestContent() {
   const [pawns, setPawns] = useState<PawnRow[]>([])
   const [selected, setSelected] = useState<PawnRow | null>(null)
   const [loadingPawns, setLoadingPawns] = useState(true)
+  const [pawnLoadFailed, setPawnLoadFailed] = useState(false)
   const [image, setImage] = useState<File | null>(null)
   const [preview, setPreview] = useState('')
   const [saving, setSaving] = useState(false)
@@ -59,6 +60,9 @@ function InterestContent() {
     try {
       if (pawnIdFromUrl) {
         const response = await fetch(`/api/pawns/${encodeURIComponent(pawnIdFromUrl)}`, { cache: 'no-store' })
+        if (response.status === 403 || response.status === 404) {
+          return { pawns: [], selected: null }
+        }
         const payload = await response.json()
         if (!response.ok) {
           throw new Error(payload?.error || 'โหลดข้อมูลตั๋วไม่สำเร็จ')
@@ -80,7 +84,7 @@ function InterestContent() {
         return { pawns: (payload?.pawns || []) as PawnRow[], selected: null }
       }
     } catch {
-      return { pawns: [], selected: null }
+      return { pawns: [], selected: null, failed: true }
     }
   }, [pawnIdFromUrl])
 
@@ -90,6 +94,7 @@ function InterestContent() {
       if (!active) return
       setPawns(result.pawns)
       setSelected(result.selected)
+      setPawnLoadFailed(Boolean(result.failed))
       setLoadingPawns(false)
     })
     return () => { active = false }
@@ -206,7 +211,7 @@ function InterestContent() {
 
           {pawnIdFromUrl && !selected && (
             <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 32 }}>
-              ไม่พบตั๋วนี้ หรือคุณไม่มีสิทธิ์ดูรายการนี้
+              {pawnLoadFailed ? 'โหลดข้อมูลตั๋วไม่สำเร็จ กรุณาลองใหม่' : 'ไม่พบตั๋วนี้ หรือคุณไม่มีสิทธิ์ดูรายการนี้'}
             </div>
           )}
 

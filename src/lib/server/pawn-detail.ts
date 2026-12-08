@@ -59,6 +59,17 @@ export type PawnDetailData = {
   audits: ActionAuditRow[]
 }
 
+async function fetchRedemption(supabase: ReturnType<typeof createAdminClient>, pawnId: string) {
+  const columns = 'id, redeem_date, interest_total, pawn_slip_url, transfer_slip_url'
+  const result = await supabase
+    .from('redemptions').select(`${columns}, remark`).eq('pawn_id', pawnId).maybeSingle()
+
+  if (result.error?.code !== '42703' || !result.error.message.includes('redemptions.remark')) return result
+
+  const fallback = await supabase.from('redemptions').select(columns).eq('pawn_id', pawnId).maybeSingle()
+  return { data: fallback.data ? { ...fallback.data, remark: null } : null, error: fallback.error }
+}
+
 export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
   const supabase = createAdminClient()
 
@@ -94,7 +105,7 @@ export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
       : Promise.resolve({ data: null, error: null }),
     supabase.from('pawns').select('id, ticket_no, amount, renewal_principal_paid').eq('renewed_from_id', pawn.id).maybeSingle(),
     supabase.from('interest_payments').select('id, payment_date, amount, slip_url, note').eq('pawn_id', id).order('payment_date'),
-    supabase.from('redemptions').select('id, redeem_date, interest_total, remark, pawn_slip_url, transfer_slip_url').eq('pawn_id', id).maybeSingle(),
+    fetchRedemption(supabase, id),
     supabase.from('transfer_slips').select('id, direction, slip_url, amount, created_at').eq('pawn_id', id).order('created_at'),
     selectActionAudits(supabase, 'pawn', id),
   ])
