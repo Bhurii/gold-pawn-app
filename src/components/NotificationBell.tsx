@@ -62,7 +62,7 @@ export default function NotificationBell() {
 
   const needsPushPrompt = pushState !== 'enabled'
   const unreadCount = notifications.filter((item) => !readIds.includes(item.id)).length
-  const total = pendingActions.length + unreadCount
+  const total = unreadCount
 
   function getReadKey() {
     return `${READ_KEY_PREFIX}:${getPushSessionUserKey() || 'guest'}`
@@ -449,7 +449,7 @@ export default function NotificationBell() {
             </div>
           ))}
 
-          {total === 0 && (
+          {notifications.length === 0 && pendingActions.length === 0 && (
             <div style={{ padding: '10px 12px', color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>
               ตอนนี้ยังไม่มีแจ้งเตือนหรือรายการค้าง
             </div>
