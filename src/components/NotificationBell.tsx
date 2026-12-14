@@ -71,10 +71,19 @@ export default function NotificationBell() {
   const readReadIds = useCallback(() => {
     if (typeof window === 'undefined') return null
     try {
-      const raw = window.sessionStorage.getItem(getReadKey())
+      const key = getReadKey()
+      const saved = window.localStorage.getItem(key)
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+      }
+
+      const raw = window.sessionStorage.getItem(key)
       if (!raw) return null
       const parsed = JSON.parse(raw)
-      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+      const ids = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+      window.localStorage.setItem(key, JSON.stringify(ids))
+      return ids
     } catch {
       return null
     }
@@ -82,7 +91,7 @@ export default function NotificationBell() {
 
   const saveReadIds = useCallback((nextIds: string[]) => {
     if (typeof window === 'undefined') return
-    window.sessionStorage.setItem(getReadKey(), JSON.stringify(nextIds))
+    window.localStorage.setItem(getReadKey(), JSON.stringify(nextIds))
   }, [])
 
   const markAllVisibleAsRead = useCallback(() => {
