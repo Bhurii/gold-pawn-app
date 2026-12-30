@@ -7,6 +7,7 @@ import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
 import { type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
+import { clearRedemptionSummaryCache } from '@/lib/redemption-cache'
 import { fmt, toThaiDateLong } from '@/lib/utils'
 import { errorMessage } from '@/lib/validation'
 
@@ -14,7 +15,9 @@ type RedemptionRow = {
   id: string
   pawn_id: string
   redeem_date: string
-  interest_total: number
+  interest_last: number | null
+  interest_total: number | null
+  status: string | null
   remark: string | null
   pawn_slip_url: string | null
   transfer_slip_url: string | null
@@ -70,7 +73,7 @@ export default function ConfirmRedeem() {
   }, [loadData, router, user?.role])
 
   async function handleConfirm() {
-    if (!redemption || !pawn) return
+    if (!redemption || !pawn || redemption.status !== 'pending_confirm' || confirming) return
     setConfirming(true)
     try {
       const response = await fetch('/api/pawn-workflow', {
@@ -89,6 +92,7 @@ export default function ConfirmRedeem() {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'ยืนยันไถ่ถอนไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       showToast({ tone: 'success', title: 'ยืนยันสำเร็จ', message: 'ไถ่ถอนเรียบร้อยแล้ว' })
       router.replace('/')
@@ -103,6 +107,16 @@ export default function ConfirmRedeem() {
   if (!redemption || !pawn) return <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>ไม่พบข้อมูลรายการไถ่ถอน</div>
 
   const backTarget = `/pawns/${pawn.id}`
+  const finalInterest = Number(redemption.interest_last ?? 0)
+  const lifetimeInterest = Number(redemption.interest_total ?? finalInterest)
+  const receivedThisRedemption = Number(pawn.amount) + finalInterest
+  const pending = redemption.status === 'pending_confirm'
+  const breakdown = [
+    { label: 'เงินต้น', amount: pawn.amount },
+    { label: 'ดอกงวดสุดท้าย', amount: finalInterest },
+    { label: 'ดอกที่ได้รับก่อนหน้านี้', amount: lifetimeInterest - finalInterest },
+    { label: 'ดอกสะสมตลอดตั๋ว', amount: lifetimeInterest },
+  ]
 
   return (
     <main className="page-container">
@@ -123,15 +137,24 @@ export default function ConfirmRedeem() {
         <div style={{ flex: 1, height: 4, borderRadius: 99, background: 'var(--gold)' }} />
         <div style={{ fontSize: 12, color: 'var(--gold)', marginLeft: 4 }}>Step 2/2</div>
       </div>
-      <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>ตรวจสอบข้อมูลแล้วกดยืนยัน</div>
+      <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
+        {pending ? 'ตรวจสอบข้อมูลแล้วกดยืนยัน' : 'รายการนี้ไม่อยู่ระหว่างรอยืนยัน'}
+      </div>
 
       <div className="panel-gold" style={{ padding: 20, marginBottom: 16 }}>
         <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>ตั๋ว #{pawn.ticket_no}</div>
-        <div style={{ fontSize: 28, fontWeight: 800, color: 'var(--gold)', marginBottom: 4 }}>฿{fmt(pawn.amount)}</div>
         <div style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>วันที่คืน: {toThaiDateLong(redemption.redeem_date)}</div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: 'var(--text-secondary)', marginBottom: 6 }}>
-          <span>ดอกรวมทั้งหมด</span>
-          <span style={{ color: 'var(--gold-light)', fontWeight: 700 }}>+฿{fmt(redemption.interest_total)}</span>
+        <dl style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '8px 16px', fontSize: 14, color: 'var(--text-secondary)' }}>
+          {breakdown.map(({ label, amount }) => (
+            <div key={label} style={{ display: 'contents' }}>
+              <dt>{label}</dt>
+              <dd style={{ margin: 0, textAlign: 'right', color: 'var(--gold-light)', fontWeight: 700 }}>฿{fmt(amount)}</dd>
+            </div>
+          ))}
+        </dl>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', color: 'var(--gold-light)', fontWeight: 800 }}>
+          <span>ยอดรับเงินครั้งนี้</span>
+          <strong style={{ fontSize: 24 }}>฿{fmt(receivedThisRedemption)}</strong>
         </div>
         {redemption.remark ? <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 14, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong style={{ color: 'var(--gold-light)' }}>หมายเหตุ:</strong> {redemption.remark}</div> : null}
       </div>
@@ -160,11 +183,13 @@ export default function ConfirmRedeem() {
         </div>
       </div>
 
-      <button className="btn-primary" onClick={handleConfirm} disabled={confirming} style={{ fontSize: 18, marginBottom: 12 }}>
-        {confirming ? 'กำลังยืนยัน...' : 'ยืนยันไถ่ถอนแล้ว'}
-      </button>
+      {pending && (
+        <button className="btn-primary" onClick={handleConfirm} disabled={confirming} style={{ fontSize: 18, marginBottom: 12 }}>
+          {confirming ? 'กำลังยืนยัน...' : 'ยืนยันไถ่ถอนแล้ว'}
+        </button>
+      )}
       <button onClick={() => router.push(backTarget)} className="btn-secondary" style={{ fontSize: 16 }}>
-        ยังไม่ยืนยัน
+        {pending ? 'ยังไม่ยืนยัน' : 'กลับหน้าตั๋วจำนำ'}
       </button>
       <div style={{ height: 32 }} />
     </main>

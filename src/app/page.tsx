@@ -41,7 +41,7 @@ export default function Dashboard() {
   const ownerScope = user?.user_key || 'tony'
 
   const getCacheKey = useCallback((scope: string) => {
-    return `dashboard:home:${scope}`
+    return `dashboard:home:v2:${scope}`
   }, [])
 
   const readFromCache = useCallback((scope: string) => {

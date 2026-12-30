@@ -24,15 +24,17 @@ export async function getOrSetMemoryCache<T>(
 
   const nextPromise = loader()
     .then((value) => {
-      cacheStore.set(key, {
-        value,
-        expiresAt: Date.now() + ttlMs,
-      })
-      pendingStore.delete(key)
+      if (pendingStore.get(key) === nextPromise) {
+        cacheStore.set(key, {
+          value,
+          expiresAt: Date.now() + ttlMs,
+        })
+        pendingStore.delete(key)
+      }
       return value
     })
     .catch((error) => {
-      pendingStore.delete(key)
+      if (pendingStore.get(key) === nextPromise) pendingStore.delete(key)
       throw error
     })
 
@@ -43,4 +45,10 @@ export async function getOrSetMemoryCache<T>(
 export function deleteMemoryCache(key: string) {
   cacheStore.delete(key)
   pendingStore.delete(key)
+}
+
+export function deleteMemoryCacheByPrefix(prefix: string) {
+  for (const key of new Set([...cacheStore.keys(), ...pendingStore.keys()])) {
+    if (key.startsWith(prefix)) deleteMemoryCache(key)
+  }
 }

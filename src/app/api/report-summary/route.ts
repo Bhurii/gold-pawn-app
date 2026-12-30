@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/server/admin'
 import { applyFundScopeFilter, resolveFundScope } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
 import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
+import { storedDateFilter } from '@/lib/server/reporting-dates'
 import { getBudgetForScope, loadBudgetState } from '@/lib/server/settings-store'
 import { getBangkokDateInputValue } from '@/lib/utils'
 
@@ -22,30 +23,6 @@ function parseMonth(value: string | null) {
     : Number(getBangkokDateInputValue().slice(5, 7)) - 1
 }
 
-function getMonthRange(year: number, month: number | 'all') {
-  if (month === 'all') {
-    return {
-      firstDay: `${year}-01-01`,
-      lastDay: `${year}-12-31`,
-    }
-  }
-
-  return {
-    firstDay: `${year}-${String(month + 1).padStart(2, '0')}-01`,
-    lastDay: `${year}-${String(month + 1).padStart(2, '0')}-${String(new Date(Date.UTC(year, month + 1, 0)).getUTCDate()).padStart(2, '0')}`,
-  }
-}
-
-function getStoredDateRanges(year: number, month: number | 'all') {
-  return [getMonthRange(year, month), getMonthRange(year + 543, month), getMonthRange(year + 1086, month)]
-}
-
-function dateRangesFilter(column: string, ranges: Array<{ firstDay: string; lastDay: string }>) {
-  return ranges
-    .map((range) => `and(${column}.gte.${range.firstDay},${column}.lte.${range.lastDay})`)
-    .join(',')
-}
-
 export async function GET(request: NextRequest) {
   const user = readSessionFromRequest(request)
   if (!user) {
@@ -60,8 +37,6 @@ export async function GET(request: NextRequest) {
 
   const ownerScope = resolveFundScope(user, url.searchParams.get('owner_scope'))
   const selectedMonth = parseMonth(url.searchParams.get('month'))
-  const summaryRanges = getStoredDateRanges(year, 'all')
-  const detailRanges = getStoredDateRanges(year, selectedMonth)
 
   const summaryCacheKey = `api:report-summary:annual:v3:${ownerScope}:${year}`
   const data = await getOrSetMemoryCache(`api:report-summary:v4:${ownerScope}:${year}:${selectedMonth}`, 60000, async () => {
@@ -70,42 +45,45 @@ export async function GET(request: NextRequest) {
     let interestsSummaryQuery = supabase
       .from('interest_payments')
       .select('amount, payment_date, pawns!inner(fund_owner)')
-      .or(dateRangesFilter('payment_date', summaryRanges))
+      .or(storedDateFilter('payment_date', year, 'all'))
 
     let redemptionsSummaryQuery = supabase
       .from('redemptions')
       .select('interest_last, redeem_date, pawns!inner(fund_owner)')
-      .or(dateRangesFilter('redeem_date', summaryRanges))
+      .eq('status', 'confirmed')
+      .or(storedDateFilter('redeem_date', year, 'all'))
 
     let loanTxSummaryQuery = supabase
       .from('loan_transactions')
       .select('amount, transaction_date, loans!inner(fund_owner)')
       .eq('type', 'interest')
-      .or(dateRangesFilter('transaction_date', summaryRanges))
+      .or(storedDateFilter('transaction_date', year, 'all'))
 
     let interestDetailsQuery = supabase
       .from('interest_payments')
       .select('amount, payment_date, pawns!inner(ticket_no, fund_owner)')
-      .or(dateRangesFilter('payment_date', detailRanges))
+      .or(storedDateFilter('payment_date', year, selectedMonth))
 
     let redemptionDetailsQuery = supabase
       .from('redemptions')
       .select('interest_last, redeem_date, pawns!inner(ticket_no, fund_owner)')
-      .or(dateRangesFilter('redeem_date', detailRanges))
+      .eq('status', 'confirmed')
+      .or(storedDateFilter('redeem_date', year, selectedMonth))
 
     let loanDetailsQuery = supabase
       .from('loan_transactions')
       .select('amount, transaction_date, loans!inner(borrower_name, fund_owner)')
       .eq('type', 'interest')
-      .or(dateRangesFilter('transaction_date', detailRanges))
+      .or(storedDateFilter('transaction_date', year, selectedMonth))
 
     let newPawnsQuery = supabase
       .from('pawns')
       .select('ticket_no, pawn_date, amount')
       .is('renewed_from_id', null)
-      .or(dateRangesFilter('pawn_date', detailRanges))
+      .or('tx_status.is.null,tx_status.neq.pending_transfer')
+      .or(storedDateFilter('pawn_date', year, selectedMonth))
 
-    let pawnsQuery = supabase.from('pawns').select('amount').eq('status', 'active').eq('tx_status', 'active')
+    let pawnsQuery = supabase.from('pawns').select('amount').eq('status', 'active').in('tx_status', ['active', 'pending_redeem'])
     let loansQuery = supabase.from('loans').select('remaining_principal').eq('status', 'active')
 
     if (ownerScope !== 'all') {

@@ -4,6 +4,7 @@ import { readSessionFromRequest } from '@/lib/server/app-session'
 import { createNotificationAction } from '@/lib/notification-meta'
 import { getNotificationRecipientsForFundOwner, isFundOwnerKey, type FundOwnerKey } from '@/lib/fund-owner'
 import { canAccessFundOwner } from '@/lib/server/fund-access'
+import { deleteMemoryCacheByPrefix } from '@/lib/server/memory-cache'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -14,6 +15,11 @@ function unauthorized() {
 
 function badRequest(error: string) {
   return NextResponse.json({ error }, { status: 400 })
+}
+
+function invalidateRedemptionSummaries() {
+  deleteMemoryCacheByPrefix('api:dashboard:')
+  deleteMemoryCacheByPrefix('api:report-summary:')
 }
 
 function ensureString(value: unknown, field: string) {
@@ -183,12 +189,13 @@ export async function POST(request: NextRequest) {
           pawn_slip_url: pawnSlipUrl,
           transfer_slip_url: transferSlipUrl,
           remark: redemptionRemark,
-          notification_message: `มีรายการไถ่ถอน ตั๋ว #${pawn.ticket_no} ดอก ฿${interestTotal.toLocaleString('th-TH')} รอยืนยัน`,
+          notification_message: `มีรายการไถ่ถอน ตั๋ว #${pawn.ticket_no} ดอกงวดสุดท้าย ฿${interestLast.toLocaleString('th-TH')} รอยืนยัน`,
           notification_recipients: getNotificationRecipientsForFundOwner(fundOwner).join(','),
         },
       })
       if (error) throw error
 
+      invalidateRedemptionSummaries()
       return NextResponse.json({ ok: true, redemptionId })
     }
 
@@ -219,6 +226,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
+      invalidateRedemptionSummaries()
       return NextResponse.json({ ok: true })
     }
 

@@ -39,7 +39,7 @@ type ReportCache = ReportPayload & {
 }
 
 type SelectedPeriod = number | 'all'
-const REPORT_CACHE_VERSION = 'v4'
+const REPORT_CACHE_VERSION = 'v5'
 
 function getReportCacheKey(year: number, scope: string, period: SelectedPeriod) {
   return `report:${REPORT_CACHE_VERSION}:${scope}:${year}:${period === 'all' ? 'all' : period}`

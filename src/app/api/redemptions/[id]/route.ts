@@ -10,7 +10,9 @@ type RedemptionWithPawnRow = {
   id: string
   pawn_id: string
   redeem_date: string
-  interest_total: number
+  interest_last: number | null
+  interest_total: number | null
+  status: string | null
   remark: string | null
   pawn_slip_url: string | null
   transfer_slip_url: string | null
@@ -46,7 +48,7 @@ export async function GET(
   try {
     const { data, error } = await supabase
       .from('redemptions')
-      .select('id, pawn_id, redeem_date, interest_total, remark, pawn_slip_url, transfer_slip_url, pawns!inner(id, ticket_no, amount, fund_owner)')
+      .select('id, pawn_id, redeem_date, interest_last, interest_total, status, remark, pawn_slip_url, transfer_slip_url, pawns!inner(id, ticket_no, amount, fund_owner)')
       .eq('id', id)
       .maybeSingle()
 
@@ -70,7 +72,9 @@ export async function GET(
         id: redemption.id,
         pawn_id: redemption.pawn_id,
         redeem_date: redemption.redeem_date,
+        interest_last: redemption.interest_last,
         interest_total: redemption.interest_total,
+        status: redemption.status,
         remark: redemption.remark,
         pawn_slip_url: redemption.pawn_slip_url,
         transfer_slip_url: redemption.transfer_slip_url,

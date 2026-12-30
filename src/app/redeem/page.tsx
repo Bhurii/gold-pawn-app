@@ -7,6 +7,7 @@ import { useToast } from '@/components/ToastProvider'
 import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
+import { clearRedemptionSummaryCache } from '@/lib/redemption-cache'
 import { uploadSlip } from '@/lib/slip-storage'
 import { fmt, getBangkokDateInputValue, toThaiDateShort } from '@/lib/utils'
 import { errorMessage, parseNonNegativeMoney, requireDate } from '@/lib/validation'
@@ -137,6 +138,7 @@ function RedeemContent() {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'บันทึกรายการไถ่ถอนไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       showToast({ tone: 'success', title: 'ส่งคำขอแล้ว', message: 'รอยืนยันการไถ่ถอน' })
       router.push('/')
