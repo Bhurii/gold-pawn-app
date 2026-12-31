@@ -67,6 +67,14 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
+    let isRollover = false
+    if (redemption.status === 'confirmed') {
+      const { data: successor, error: successorError } = await supabase
+        .from('pawns').select('id').eq('renewed_from_id', pawn.id).limit(1).maybeSingle()
+      if (successorError) throw successorError
+      isRollover = Boolean(successor)
+    }
+
     return NextResponse.json({
       redemption: {
         id: redemption.id,
@@ -75,6 +83,7 @@ export async function GET(
         interest_last: redemption.interest_last,
         interest_total: redemption.interest_total,
         status: redemption.status,
+        is_rollover: isRollover,
         remark: redemption.remark,
         pawn_slip_url: redemption.pawn_slip_url,
         transfer_slip_url: redemption.transfer_slip_url,

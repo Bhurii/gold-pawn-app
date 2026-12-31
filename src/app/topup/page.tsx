@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useToast } from '@/components/ToastProvider'
 import { type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
+import { clearRedemptionSummaryCache } from '@/lib/redemption-cache'
 import { uploadSlip } from '@/lib/slip-storage'
 import ThaiDatePicker from '@/components/ThaiDatePicker'
 import { fmt, getBangkokDateInputValue, toGregorianDateInput, toThaiDateLong } from '@/lib/utils'
@@ -211,6 +212,7 @@ function TopupContent() {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'บันทึกรายการเพิ่มยอดไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       showToast({ tone: 'success', title: 'เพิ่มยอดสำเร็จ', message: `ตั๋วใหม่ #${form.new_ticket_no}\nยอดใหม่ ฿${fmt(newAmount)}` })
       router.replace(`/pawns/${payload.pawnId}`)

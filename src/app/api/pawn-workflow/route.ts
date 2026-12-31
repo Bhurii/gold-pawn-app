@@ -17,7 +17,7 @@ function badRequest(error: string) {
   return NextResponse.json({ error }, { status: 400 })
 }
 
-function invalidateRedemptionSummaries() {
+function invalidatePawnSummaries() {
   deleteMemoryCacheByPrefix('api:dashboard:')
   deleteMemoryCacheByPrefix('api:report-summary:')
 }
@@ -127,6 +127,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
+      invalidatePawnSummaries()
       return NextResponse.json({ ok: true, pawnId: newPawnId })
     }
 
@@ -160,6 +161,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
+      invalidatePawnSummaries()
       return NextResponse.json({ ok: true, pawnId: newPawnId })
     }
 
@@ -195,7 +197,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
-      invalidateRedemptionSummaries()
+      invalidatePawnSummaries()
       return NextResponse.json({ ok: true, redemptionId })
     }
 
@@ -226,7 +228,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
-      invalidateRedemptionSummaries()
+      invalidatePawnSummaries()
       return NextResponse.json({ ok: true })
     }
 
@@ -306,6 +308,7 @@ export async function POST(request: NextRequest) {
       })
       if (error) throw error
 
+      invalidatePawnSummaries()
       return NextResponse.json({ ok: true })
     }
 

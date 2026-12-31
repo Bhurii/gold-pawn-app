@@ -11,6 +11,8 @@ interface Props {
   transferSlips: TransferSlipRow[]
   interests: InterestRow[]
   redemption: RedemptionRow | null
+  rolloverLabel: string
+  savedTopupProof: string | null
   onViewImg: (url: string) => void
   onUploadPawnSlip: (file: File) => void
   onUploadInterestSlip: (interestId: string, file: File) => void
@@ -18,6 +20,7 @@ interface Props {
   onDeleteInterest: (interest: InterestRow) => void
   onUploadRedemptionSlip: (column: 'pawn_slip_url' | 'transfer_slip_url', folder: string, file: File) => void
   onConfirmTransfer: (file: File) => void
+  onConfirmSavedTransfer: () => void
   onBypassCash: () => void
   onBypassPrepaid: () => void
   uploadingPawnSlip: boolean
@@ -99,6 +102,8 @@ export default function PawnChecklist({
   transferSlips,
   interests,
   redemption,
+  rolloverLabel,
+  savedTopupProof,
   onViewImg,
   onUploadPawnSlip,
   onUploadInterestSlip,
@@ -106,6 +111,7 @@ export default function PawnChecklist({
   onDeleteInterest,
   onUploadRedemptionSlip,
   onConfirmTransfer,
+  onConfirmSavedTransfer,
   onBypassCash,
   onBypassPrepaid,
   uploadingPawnSlip,
@@ -150,10 +156,21 @@ export default function PawnChecklist({
       <ExpandRow done={hasTransfer && !isPendingTransfer} pending={isPendingTransfer && isOwner} label={isPendingTransfer ? '💸 รอโอนเงิน' : '💸 โอนเงินแล้ว'} expanded={expandTransfer} onToggle={() => setExpandTransfer(!expandTransfer)}>
         {isPendingTransfer && isOwner ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
-              {uploadingPawnSlip ? 'กำลังอัปสลิป...' : 'อัปสลิปโอนเงินเพื่อยืนยันรายการนี้'}
-            </div>
-            <UploadButtons onSelect={onConfirmTransfer} busy={uploadingPawnSlip} />
+            {savedTopupProof ? (
+              <>
+                <button type="button" className="btn-secondary" onClick={() => onViewImg(savedTopupProof)}>ดูสลิปที่แนบไว้</button>
+                <button type="button" className="btn-primary" onClick={onConfirmSavedTransfer} disabled={uploadingPawnSlip}>
+                  {uploadingPawnSlip ? 'กำลังยืนยัน...' : 'ยืนยันยอดเพิ่มด้วยสลิปเดิม'}
+                </button>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>
+                  {uploadingPawnSlip ? 'กำลังอัปสลิป...' : 'อัปสลิปโอนเงินเพื่อยืนยันรายการนี้'}
+                </div>
+                <UploadButtons onSelect={onConfirmTransfer} busy={uploadingPawnSlip} />
+              </>
+            )}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
               <button onClick={onBypassCash} style={{ padding: '10px', borderRadius: 12, border: '1px solid rgba(242,201,76,0.24)', background: 'rgba(242,201,76,0.08)', color: 'var(--gold-light)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>💵 เงินสด</button>
               <button onClick={onBypassPrepaid} style={{ padding: '10px', borderRadius: 12, border: '1px solid rgba(242,201,76,0.3)', background: 'rgba(242,201,76,0.06)', color: 'var(--gold)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>🤝 ฝากไว้</button>
@@ -177,6 +194,9 @@ export default function PawnChecklist({
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600 }}>{item.direction === 'me_to_mom' ? 'ฉันโอนให้แม่' : 'แม่โอนให้ฉัน'}</div>
                   {item.amount ? <div style={{ fontSize: 15, color: 'var(--gold)', fontWeight: 700 }}>฿{fmt(item.amount)}</div> : null}
+                  {pawn.renewed_from_id && Number(pawn.renewal_principal_paid) < 0 && item.confirmed_at === null ? (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>สลิปนี้ยังไม่ได้ใช้ยืนยันการโอน</div>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -249,7 +269,7 @@ export default function PawnChecklist({
       )}
 
       {redemption && (
-        <ExpandRow done={true} pending={false} label={`🐣 ไถ่ถอนไปแล้ว · ${toThaiDateShort(redemption.redeem_date)}`} expanded={expandRedeem} onToggle={() => setExpandRedeem(!expandRedeem)}>
+        <ExpandRow done={pawn.tx_status !== 'pending_redeem'} pending={pawn.tx_status === 'pending_redeem'} label={`🐣 ${rolloverLabel ? `ปิดตั๋วเดิมเพื่อ${rolloverLabel}` : pawn.tx_status === 'pending_redeem' ? 'รอยืนยันไถ่ถอน' : 'ไถ่ถอนไปแล้ว'} · ${toThaiDateShort(redemption.redeem_date)}`} expanded={expandRedeem} onToggle={() => setExpandRedeem(!expandRedeem)}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 8 }}>
             <span style={{ color: 'var(--text-muted)' }}>ดอกรวม</span>
             <span style={{ color: 'var(--gold-light)', fontWeight: 700 }}>+฿{fmt(redemption.interest_total)}</span>

@@ -18,6 +18,7 @@ type RedemptionRow = {
   interest_last: number | null
   interest_total: number | null
   status: string | null
+  is_rollover: boolean
   remark: string | null
   pawn_slip_url: string | null
   transfer_slip_url: string | null
@@ -112,7 +113,7 @@ export default function ConfirmRedeem() {
   const receivedThisRedemption = Number(pawn.amount) + finalInterest
   const pending = redemption.status === 'pending_confirm'
   const breakdown = [
-    { label: 'เงินต้น', amount: pawn.amount },
+    { label: redemption.is_rollover ? 'เงินต้นตั๋วเดิม' : 'เงินต้น', amount: pawn.amount },
     { label: 'ดอกงวดสุดท้าย', amount: finalInterest },
     { label: 'ดอกที่ได้รับก่อนหน้านี้', amount: lifetimeInterest - finalInterest },
     { label: 'ดอกสะสมตลอดตั๋ว', amount: lifetimeInterest },
@@ -138,7 +139,7 @@ export default function ConfirmRedeem() {
         <div style={{ fontSize: 12, color: 'var(--gold)', marginLeft: 4 }}>Step 2/2</div>
       </div>
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
-        {pending ? 'ตรวจสอบข้อมูลแล้วกดยืนยัน' : 'รายการนี้ไม่อยู่ระหว่างรอยืนยัน'}
+        {pending ? 'ตรวจสอบข้อมูลแล้วกดยืนยัน' : redemption.is_rollover ? 'ปิดตั๋วเดิมเพื่อออกตั๋วใหม่' : 'รายการนี้ไม่อยู่ระหว่างรอยืนยัน'}
       </div>
 
       <div className="panel-gold" style={{ padding: 20, marginBottom: 16 }}>
@@ -152,10 +153,12 @@ export default function ConfirmRedeem() {
             </div>
           ))}
         </dl>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', color: 'var(--gold-light)', fontWeight: 800 }}>
-          <span>ยอดรับเงินครั้งนี้</span>
-          <strong style={{ fontSize: 24 }}>฿{fmt(receivedThisRedemption)}</strong>
-        </div>
+        {!redemption.is_rollover && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', color: 'var(--gold-light)', fontWeight: 800 }}>
+            <span>ยอดรับเงินครั้งนี้</span>
+            <strong style={{ fontSize: 24 }}>฿{fmt(receivedThisRedemption)}</strong>
+          </div>
+        )}
         {redemption.remark ? <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', fontSize: 14, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong style={{ color: 'var(--gold-light)' }}>หมายเหตุ:</strong> {redemption.remark}</div> : null}
       </div>
 

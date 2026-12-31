@@ -13,6 +13,7 @@ type DashboardPayload = {
   budget: number
   activePawns: number
   activeAmount: number
+  pendingTopupAmount: number
   activeLoans: number
   loanAmount: number
   monthInterest: number
@@ -31,6 +32,7 @@ export default function Dashboard() {
   const [budget, setBudget] = useState(0)
   const [activePawns, setActivePawns] = useState(0)
   const [activeAmount, setActiveAmount] = useState(0)
+  const [pendingTopupAmount, setPendingTopupAmount] = useState(0)
   const [activeLoans, setActiveLoans] = useState(0)
   const [loanAmount, setLoanAmount] = useState(0)
   const [monthInterest, setMonthInterest] = useState(0)
@@ -41,7 +43,7 @@ export default function Dashboard() {
   const ownerScope = user?.user_key || 'tony'
 
   const getCacheKey = useCallback((scope: string) => {
-    return `dashboard:home:v2:${scope}`
+    return `dashboard:home:v3:${scope}`
   }, [])
 
   const readFromCache = useCallback((scope: string) => {
@@ -69,6 +71,7 @@ export default function Dashboard() {
       setBudget(Number(data.budget || 0))
       setActivePawns(Number(data.activePawns || 0))
       setActiveAmount(Number(data.activeAmount || 0))
+      setPendingTopupAmount(Number(data.pendingTopupAmount || 0))
       setActiveLoans(Number(data.activeLoans || 0))
       setLoanAmount(Number(data.loanAmount || 0))
       setMonthInterest(Number(data.monthInterest || 0))
@@ -93,6 +96,7 @@ export default function Dashboard() {
         setBudget(Number(cached.budget || 0))
         setActivePawns(Number(cached.activePawns || 0))
         setActiveAmount(Number(cached.activeAmount || 0))
+        setPendingTopupAmount(Number(cached.pendingTopupAmount || 0))
         setActiveLoans(Number(cached.activeLoans || 0))
         setLoanAmount(Number(cached.loanAmount || 0))
         setMonthInterest(Number(cached.monthInterest || 0))
@@ -171,6 +175,9 @@ export default function Dashboard() {
         <div style={{ background: 'rgba(255,255,255,0.08)', borderRadius: 99, height: 8, marginBottom: 18 }}>
           <div style={{ background: 'linear-gradient(90deg,#C9922A,#F2C94C)', borderRadius: 99, height: 8, width: `${Math.min(usedPct, 100)}%`, transition: 'width 0.5s' }} />
         </div>
+        {pendingTopupAmount > 0 && (
+          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>ยอดเพิ่มทุนรอโอน ฿{fmt(pendingTopupAmount)}</p>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
           {[
             { label: 'ตั๋วใช้งาน', value: `${activePawns} ใบ`, href: `/pawns?filter=active&owner_scope=${ownerScope}` },

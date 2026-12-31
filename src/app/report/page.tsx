@@ -25,6 +25,7 @@ type LoanDetail = {
 type ReportPayload = {
   budget: number
   activePawnsAmount: number
+  pendingTopupAmount: number
   activeLoansAmount: number
   newPawnsCount: number
   newPawnsAmount: number
@@ -39,7 +40,7 @@ type ReportCache = ReportPayload & {
 }
 
 type SelectedPeriod = number | 'all'
-const REPORT_CACHE_VERSION = 'v5'
+const REPORT_CACHE_VERSION = 'v6'
 
 function getReportCacheKey(year: number, scope: string, period: SelectedPeriod) {
   return `report:${REPORT_CACHE_VERSION}:${scope}:${year}:${period === 'all' ? 'all' : period}`
@@ -133,6 +134,7 @@ export default function Report() {
   const safeReport = report || {
     budget: 0,
     activePawnsAmount: 0,
+    pendingTopupAmount: 0,
     activeLoansAmount: 0,
     newPawnsCount: 0,
     newPawnsAmount: 0,
@@ -376,6 +378,9 @@ export default function Report() {
             )}
           </div>
 
+          {safeReport.pendingTopupAmount > 0 && (
+            <div className="info-note">ยอดเพิ่มทุนรอโอน ฿{fmt(safeReport.pendingTopupAmount)}</div>
+          )}
           {!isCurrentYear && (
             <div className="info-note">
               ตอนนี้คุณกำลังดูรายได้ของปี {selectedYear + 543} แต่ตัวเลขด้านล่างยังเป็นภาพรวมปัจจุบันของพอร์ต

@@ -47,6 +47,7 @@ export type TransferSlipRow = {
   slip_url: string | null
   amount: number | null
   created_at: string
+  confirmed_at: string | null
 }
 
 export type PawnDetailData = {
@@ -106,7 +107,7 @@ export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
     supabase.from('pawns').select('id, ticket_no, amount, renewal_principal_paid').eq('renewed_from_id', pawn.id).maybeSingle(),
     supabase.from('interest_payments').select('id, payment_date, amount, slip_url, note').eq('pawn_id', id).order('payment_date'),
     fetchRedemption(supabase, id),
-    supabase.from('transfer_slips').select('id, direction, slip_url, amount, created_at').eq('pawn_id', id).order('created_at'),
+    supabase.from('transfer_slips').select('id, direction, slip_url, amount, created_at, confirmed_at').eq('pawn_id', id).order('created_at'),
     selectActionAudits(supabase, 'pawn', id),
   ])
 

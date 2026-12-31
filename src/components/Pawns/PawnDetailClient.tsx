@@ -10,6 +10,8 @@ import { useToast } from '@/components/ToastProvider'
 import { getSession } from '@/lib/auth'
 import { FUND_OWNER_BADGES, getAccessibleFundOwners, getReadableUserName, type FundOwnerKey } from '@/lib/fund-owner'
 import { pingPushDispatch } from '@/lib/push-client'
+import { clearRedemptionSummaryCache } from '@/lib/redemption-cache'
+import { pendingTopupPrincipal } from '@/lib/pawn-principal'
 import { uploadSlip } from '@/lib/slip-storage'
 import type { InterestRow, LinkPawn, PawnDetailData, PawnDetailRow, RedemptionRow, TransferSlipRow } from '@/lib/server/pawn-detail'
 import { fmt, toGregorianDateInput, toThaiDateLong } from '@/lib/utils'
@@ -59,9 +61,13 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
   const [interestForm, setInterestForm] = useState(EMPTY_INTEREST_FORM)
   const [actionRemark, setActionRemark] = useState('')
   const [actionSaving, setActionSaving] = useState(false)
+  const pendingTopup = pawn ? pendingTopupPrincipal(pawn) : 0
+  const savedTopupProof = pendingTopup > 0 && transferSlips.length === 1
+    ? transferSlips.find((proof) => proof.direction === 'mom_to_me' && Number(proof.amount) === pendingTopup)?.slip_url || null
+    : null
 
   const getCacheKey = useCallback(() => {
-    return `pawn-detail:${pawnId}`
+    return `pawn-detail:v2:${pawnId}`
   }, [pawnId])
 
   const readFromCache = useCallback(() => {
@@ -416,7 +422,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
     }
   }
 
-  async function confirmTransfer(file: File) {
+  async function confirmTransfer(file?: File) {
     if (!pawn) return
 
     setUploadingPawnSlip(true)
@@ -424,7 +430,8 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
       const transferMeta = getExpectedTransferMeta()
       if (!transferMeta) return
 
-      const slipUrl = await uploadSlip(file, 'transfer')
+      const slipUrl = file ? await uploadSlip(file, 'transfer') : savedTopupProof
+      if (!slipUrl) return
       const response = await fetch('/api/pawn-workflow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -443,6 +450,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'บันทึกสลิปโอนเงินไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       await loadData()
       showToast({ tone: 'success', title: 'บันทึกสำเร็จ', message: 'ยืนยันการโอนเงินเรียบร้อยแล้ว' })
@@ -474,6 +482,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'อัปเดตสถานะตั๋วไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       await loadData()
       showToast({ tone: 'success', title: 'อัปเดตแล้ว', message: 'เคลียร์รายการเงินสดเรียบร้อยแล้ว' })
@@ -505,6 +514,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'อัปเดตสถานะตั๋วไม่สำเร็จ')
       }
 
+      clearRedemptionSummaryCache()
       await pingPushDispatch()
       await loadData()
       showToast({ tone: 'success', title: 'อัปเดตแล้ว', message: 'บันทึกการฝากเงินล่วงหน้าเรียบร้อยแล้ว' })
@@ -661,9 +671,21 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
             <div style={{ fontSize: 17, fontWeight: 700 }}>{toThaiDateLong(pawn.pawn_date)}</div>
           </div>
           <div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>จำนวนเงิน</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>{pendingTopup > 0 ? 'ยอดตั๋วหลังเพิ่มทุน' : 'จำนวนเงิน'}</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--gold)' }}>฿{fmt(pawn.amount)}</div>
           </div>
+          {pendingTopup > 0 && (
+            <>
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>เงินต้นที่ลงทุนแล้ว</div>
+                <strong>฿{fmt(Number(pawn.amount) - pendingTopup)}</strong>
+              </div>
+              <div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>ยอดเพิ่มรอโอน</div>
+                <strong>฿{fmt(pendingTopup)}</strong>
+              </div>
+            </>
+          )}
           <div>
             <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 4 }}>เจ้าของเงิน</div>
             <div style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -684,6 +706,8 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         transferSlips={transferSlips}
         interests={interests}
         redemption={redemption}
+        rolloverLabel={adjustedType}
+        savedTopupProof={savedTopupProof}
         onViewImg={setViewImg}
         onUploadPawnSlip={uploadPawnTicketSlip}
         onUploadInterestSlip={uploadInterestSlip}
@@ -691,6 +715,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         onDeleteInterest={openDeleteInterest}
         onUploadRedemptionSlip={uploadRedemptionSlip}
         onConfirmTransfer={confirmTransfer}
+        onConfirmSavedTransfer={() => void confirmTransfer()}
         onBypassCash={handleBypassCash}
         onBypassPrepaid={handleBypassPrepaid}
         uploadingPawnSlip={uploadingPawnSlip}

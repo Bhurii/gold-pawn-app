@@ -6,6 +6,7 @@ import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
 import { storedDateFilter } from '@/lib/server/reporting-dates'
 import { getBudgetForScope, loadBudgetState } from '@/lib/server/settings-store'
 import { getBangkokDateInputValue } from '@/lib/utils'
+import { summarizePawnPrincipal } from '@/lib/pawn-principal'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,8 +22,10 @@ export async function GET(request: NextRequest) {
   const ownerScope = resolveFundScope(user, new URL(request.url).searchParams.get('owner_scope'))
   const data = await getOrSetMemoryCache(`api:dashboard:${ownerScope}:${currentMonth}`, 15000, async () => {
     const supabase = createAdminClient()
-    let activePawnsQuery = supabase.from('pawns').select('amount').eq('status', 'active').in('tx_status', ['active', 'pending_redeem'])
-    let pendingPawnCountQuery = supabase.from('pawns').select('*', { count: 'exact', head: true }).eq('status', 'active').eq('tx_status', 'pending_transfer')
+    let activePawnsQuery = supabase.from('pawns').select('amount, tx_status, renewed_from_id, renewal_principal_paid')
+      .eq('status', 'active').in('tx_status', ['active', 'pending_redeem', 'pending_transfer'])
+    let pendingPawnCountQuery = supabase.from('pawns').select('*', { count: 'exact', head: true })
+      .eq('status', 'active').eq('tx_status', 'pending_transfer')
     const pendingRedeemCountQuery = supabase
       .from('redemptions')
       .select(ownerScope === 'all' ? 'id' : 'id, pawns!inner(fund_owner)', { count: 'exact', head: true })
@@ -74,8 +77,8 @@ export async function GET(request: NextRequest) {
 
     if (queryError) throw queryError
 
-    const pawns = pawnsResult.data
-    const pendingPawnsCount = pendingPawnsResult.count
+    const pawns = pawnsResult.data || []
+    const principal = summarizePawnPrincipal(pawns)
     const pendingRedeemsCount = pendingRedeemsResult.count
     const loans = loansResult.data
     const interests = interestsResult.data
@@ -89,12 +92,13 @@ export async function GET(request: NextRequest) {
 
     return {
       budget: getBudgetForScope(budgets, ownerScope),
-      activePawns: (pawns || []).length,
-      activeAmount: (pawns || []).reduce((sum, pawn) => sum + Number(pawn.amount || 0), 0),
+      activePawns: principal.count,
+      activeAmount: principal.amount,
+      pendingTopupAmount: principal.pendingTopups,
       activeLoans: (loans || []).length,
       loanAmount: (loans || []).reduce((sum, loan) => sum + Number(loan.remaining_principal || 0), 0),
       monthInterest,
-      pendingPawnsCount: pendingPawnsCount || 0,
+      pendingPawnsCount: pendingPawnsResult.count || 0,
       pendingRedeemsCount: pendingRedeemsCount || 0,
     }
   })

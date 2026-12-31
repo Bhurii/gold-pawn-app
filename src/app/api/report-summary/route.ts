@@ -6,6 +6,7 @@ import { getOrSetMemoryCache } from '@/lib/server/memory-cache'
 import { storedDateFilter } from '@/lib/server/reporting-dates'
 import { getBudgetForScope, loadBudgetState } from '@/lib/server/settings-store'
 import { getBangkokDateInputValue } from '@/lib/utils'
+import { summarizePawnPrincipal } from '@/lib/pawn-principal'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -83,7 +84,8 @@ export async function GET(request: NextRequest) {
       .or('tx_status.is.null,tx_status.neq.pending_transfer')
       .or(storedDateFilter('pawn_date', year, selectedMonth))
 
-    let pawnsQuery = supabase.from('pawns').select('amount').eq('status', 'active').in('tx_status', ['active', 'pending_redeem'])
+    let pawnsQuery = supabase.from('pawns').select('amount, tx_status, renewed_from_id, renewal_principal_paid')
+      .eq('status', 'active').in('tx_status', ['active', 'pending_redeem', 'pending_transfer'])
     let loansQuery = supabase.from('loans').select('remaining_principal').eq('status', 'active')
 
     if (ownerScope !== 'all') {
@@ -159,7 +161,7 @@ export async function GET(request: NextRequest) {
     const redemptionDetails = redemptionDetailsResult.data
     const loanDetailRows = loanDetailsResult.data
     const newPawns = newPawnsResult.data
-    const pawns = pawnsResult.data
+    const principal = summarizePawnPrincipal(pawnsResult.data || [])
     const loans = loansResult.data
 
     const monthlyData = Array.from({ length: 12 }, () => 0)
@@ -195,7 +197,7 @@ export async function GET(request: NextRequest) {
         ticket: relationFirst(redemption.pawns)?.ticket_no,
         amount: Number(redemption.interest_last || 0),
         date: redemption.redeem_date,
-        type: 'ไถ่ถอน',
+        type: 'ดอกงวดสุดท้าย',
       })
     }
 
@@ -209,7 +211,8 @@ export async function GET(request: NextRequest) {
 
     return {
       budget: getBudgetForScope(budgets, ownerScope),
-      activePawnsAmount: (pawns || []).reduce((sum, pawn) => sum + Number(pawn.amount || 0), 0),
+      activePawnsAmount: principal.amount,
+      pendingTopupAmount: principal.pendingTopups,
       activeLoansAmount: (loans || []).reduce((sum, loan) => sum + Number(loan.remaining_principal || 0), 0),
       newPawnsCount: (newPawns || []).length,
       newPawnsAmount: (newPawns || []).reduce((sum, pawn) => sum + Number(pawn.amount || 0), 0),
