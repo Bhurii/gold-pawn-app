@@ -1,3 +1,4 @@
+import { isReservedDocumentReference } from '@/lib/server/r2-document-key'
 import { documentViewUrl } from '@/lib/server/document-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
   const note = asOptionalString(body?.note)
   const slipUrl = asOptionalString(body?.slip_url)
 
-  if (!loanId || !transactionDate || !['interest', 'principal_payment', 'close'].includes(type)) {
+  if (isReservedDocumentReference(slipUrl) || !loanId || !transactionDate || !['interest', 'principal_payment', 'close'].includes(type)) {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
   }
 
@@ -127,7 +128,7 @@ export async function PATCH(request: NextRequest) {
   const transactionId = asString(body?.transaction_id)
   const slipUrl = asOptionalString(body?.slip_url)
 
-  if (!transactionId || !slipUrl) {
+  if (isReservedDocumentReference(slipUrl) || !transactionId || !slipUrl) {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
   }
 

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isReservedDocumentReference } from '@/lib/server/r2-document-key'
+import { pawnTicketPilotEnabled } from '@/lib/server/pawn-ticket-pilot'
 import { createAdminClient } from '@/lib/server/admin'
 import { readSessionFromRequest } from '@/lib/server/app-session'
 import { createNotificationAction } from '@/lib/notification-meta'
@@ -69,6 +71,9 @@ export async function POST(request: NextRequest) {
     if (user.role !== 'owner' && user.role !== 'agent') {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+
+    if ([body?.slip_url, body?.pawn_slip_url, body?.transfer_slip_url, body?.new_ticket_url, body?.transfer_url]
+      .some(isReservedDocumentReference)) return badRequest('Invalid document reference')
 
     if (action === 'create_pawn') {
       const ticketNo = ensureString(body.ticket_no, 'Missing ticket_no')
@@ -237,6 +242,9 @@ export async function POST(request: NextRequest) {
       const slipUrl = ensureString(body.slip_url, 'Missing slip_url')
       const pawn = await getAuthorizedPawn(supabase, user, pawnId)
       if (!pawn) return NextResponse.json({ error: 'Pawn not found' }, { status: 404 })
+      if (pawnTicketPilotEnabled(pawnId)) {
+        return NextResponse.json({ error: 'Reload the ticket to open the document upload pilot' }, { status: 409 })
+      }
       const { error } = await supabase.from('pawns').update({ pawn_slip_url: slipUrl }).eq('id', pawnId)
       if (error) throw error
       return NextResponse.json({ ok: true })

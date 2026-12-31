@@ -26,6 +26,7 @@ interface Props {
   uploadingPawnSlip: boolean
   uploadingDocKey: string
   isOwner: boolean
+  allowTicketReplacement: boolean
 }
 
 function UploadButtons({
@@ -38,12 +39,12 @@ function UploadButtons({
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
       <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, border: '1.5px dashed var(--border-hover)', borderRadius: 12, padding: '12px', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1 }}>
-        <input type="file" accept="image/*" capture="environment" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) onSelect(file) }} style={{ display: 'none' }} />
+        <input type="file" accept="image/*" capture="environment" disabled={busy} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onSelect(file) }} style={{ display: 'none' }} />
         <span style={{ fontSize: 22 }}>📷</span>
         <span style={{ color: 'var(--gold)', fontSize: 12, fontWeight: 600 }}>{busy ? 'กำลังอัป...' : 'ถ่ายรูป'}</span>
       </label>
       <label style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, border: '1.5px dashed var(--border-hover)', borderRadius: 12, padding: '12px', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1 }}>
-        <input type="file" accept="image/*" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) onSelect(file) }} style={{ display: 'none' }} />
+        <input type="file" accept="image/*" disabled={busy} onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onSelect(file) }} style={{ display: 'none' }} />
         <span style={{ fontSize: 22 }}>🖼️</span>
         <span style={{ color: 'var(--gold)', fontSize: 12, fontWeight: 600 }}>เลือกจากคลัง</span>
       </label>
@@ -117,6 +118,7 @@ export default function PawnChecklist({
   uploadingPawnSlip,
   uploadingDocKey,
   isOwner,
+  allowTicketReplacement,
 }: Props) {
   const [expandTicket, setExpandTicket] = useState(false)
   const [expandTransfer, setExpandTransfer] = useState(false)
@@ -145,12 +147,12 @@ export default function PawnChecklist({
             style={{ width: '100%', borderRadius: 10, maxHeight: 200, objectFit: 'contain', background: 'var(--black-700)', cursor: 'pointer', display: 'block' }}
             alt="pawn slip"
           />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>ยังไม่มีรูปตั๋ว อัปย้อนหลังได้จากตรงนี้</div>
+        ) : <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>ยังไม่มีรูปตั๋ว</div>}
+        {isOwner && (!hasTicket || allowTicketReplacement) ? (
+          <div style={{ marginTop: 10 }}>
             <UploadButtons onSelect={onUploadPawnSlip} busy={uploadingDocKey === 'pawn_ticket'} />
           </div>
-        )}
+        ) : null}
       </ExpandRow>
 
       <ExpandRow done={hasTransfer && !isPendingTransfer} pending={isPendingTransfer && isOwner} label={isPendingTransfer ? '💸 รอโอนเงิน' : '💸 โอนเงินแล้ว'} expanded={expandTransfer} onToggle={() => setExpandTransfer(!expandTransfer)}>

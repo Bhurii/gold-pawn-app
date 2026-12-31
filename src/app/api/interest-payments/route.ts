@@ -1,3 +1,4 @@
+import { isReservedDocumentReference } from '@/lib/server/r2-document-key'
 import { documentViewUrl } from '@/lib/server/document-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
@@ -34,7 +35,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 
-  return NextResponse.json({ payments: data || [] })
+  return NextResponse.json({
+    payments: (data || []).map(payment => ({
+      ...payment, slip_url: documentViewUrl('interest-slip', payment.id, payment.slip_url),
+    })),
+  }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
 export async function POST(request: NextRequest) {
@@ -51,6 +56,7 @@ export async function POST(request: NextRequest) {
   const paymentDate = typeof body?.payment_date === 'string' ? body.payment_date.trim() : ''
   const note = typeof body?.note === 'string' ? body.note.trim() : ''
   const slipUrl = typeof body?.slip_url === 'string' ? body.slip_url.trim() : ''
+  if (isReservedDocumentReference(slipUrl)) return NextResponse.json({ error: 'Invalid document reference' }, { status: 400 })
   const amount = Number(body?.amount || 0)
 
   if (!pawnId || !paymentDate || !Number.isFinite(amount) || amount <= 0) {

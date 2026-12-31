@@ -1,6 +1,8 @@
 import { notFound, redirect } from 'next/navigation'
 import PawnDetailClient from '@/components/Pawns/PawnDetailClient'
 import { fetchPawnDetail } from '@/lib/server/pawn-detail'
+import { canMutateFinancialRecords } from '@/lib/server/fund-access'
+import { pawnTicketPilotEnabled } from '@/lib/server/pawn-ticket-pilot'
 import { readPageSession } from '@/lib/server/page-session'
 
 export const runtime = 'nodejs'
@@ -23,5 +25,5 @@ export default async function PawnDetailPage({
     notFound()
   }
 
-  return <PawnDetailClient pawnId={id} initialData={initialData} />
+  return <PawnDetailClient pawnId={id} initialData={initialData} r2TicketPilot={canMutateFinancialRecords(session) && pawnTicketPilotEnabled(id)} />
 }

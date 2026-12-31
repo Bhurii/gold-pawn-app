@@ -12,6 +12,7 @@ import { FUND_OWNER_BADGES, getAccessibleFundOwners, getReadableUserName, type F
 import { pingPushDispatch } from '@/lib/push-client'
 import { clearRedemptionSummaryCache } from '@/lib/redemption-cache'
 import { pendingTopupPrincipal } from '@/lib/pawn-principal'
+import { uploadPilotPawnTicket } from '@/lib/pawn-ticket-pilot-client'
 import { uploadSlip } from '@/lib/slip-storage'
 import type { InterestRow, LinkPawn, PawnDetailData, PawnDetailRow, RedemptionRow, TransferSlipRow } from '@/lib/server/pawn-detail'
 import { fmt, toGregorianDateInput, toThaiDateLong } from '@/lib/utils'
@@ -20,6 +21,7 @@ import { errorMessage } from '@/lib/validation'
 type Props = {
   pawnId: string
   initialData: PawnDetailData
+  r2TicketPilot: boolean
 }
 
 const EMPTY_INTEREST_FORM = {
@@ -36,7 +38,7 @@ const EMPTY_PAWN_FORM = {
   notes: '',
 }
 
-export default function PawnDetailClient({ pawnId, initialData }: Props) {
+export default function PawnDetailClient({ pawnId, initialData, r2TicketPilot }: Props) {
   const router = useRouter()
   const { showToast } = useToast()
   const user = getSession()
@@ -52,6 +54,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
   const [renewedTo, setRenewedTo] = useState<LinkPawn | null>(initialData.renewedTo)
   const [audits, setAudits] = useState(initialData.audits)
   const [viewImg, setViewImg] = useState('')
+  const [ticketUploadRevision, setTicketUploadRevision] = useState('')
   const [uploadingPawnSlip, setUploadingPawnSlip] = useState(false)
   const [uploadingDocKey, setUploadingDocKey] = useState('')
   const [editingPawn, setEditingPawn] = useState(false)
@@ -357,15 +360,20 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
 
     setUploadingDocKey('pawn_ticket')
     try {
-      const slipUrl = await uploadSlip(file, 'pawns')
-      const response = await fetch('/api/pawn-workflow', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'upload_pawn_slip', pawn_id: pawnId, slip_url: slipUrl }),
-      })
-      const payload = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        throw new Error(typeof payload?.error === 'string' ? payload.error : 'บันทึกรูปตั๋วไม่สำเร็จ')
+      if (r2TicketPilot) {
+        if (!user) throw new Error('กรุณาเข้าสู่ระบบอีกครั้ง')
+        setTicketUploadRevision(await uploadPilotPawnTicket(pawnId, user.user_key, file))
+      } else {
+        const slipUrl = await uploadSlip(file, 'pawns')
+        const response = await fetch('/api/pawn-workflow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'upload_pawn_slip', pawn_id: pawnId, slip_url: slipUrl }),
+        })
+        const payload = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          throw new Error(typeof payload?.error === 'string' ? payload.error : 'บันทึกรูปตั๋วไม่สำเร็จ')
+        }
       }
       await loadData()
       showToast({ tone: 'success', title: 'อัปโหลดแล้ว', message: `ตั๋ว #${pawn.ticket_no} ถูกบันทึกรูปเรียบร้อย` })
@@ -703,7 +711,9 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
       </div>
 
       <PawnChecklist
-        pawn={pawn}
+        pawn={ticketUploadRevision && pawn.pawn_slip_url ? {
+          ...pawn, pawn_slip_url: pawn.pawn_slip_url + '?v=' + ticketUploadRevision,
+        } : pawn}
         transferSlips={transferSlips}
         interests={interests}
         redemption={redemption}
@@ -722,6 +732,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
         uploadingPawnSlip={uploadingPawnSlip}
         uploadingDocKey={uploadingDocKey}
         isOwner={canManageTransfer}
+        allowTicketReplacement={r2TicketPilot}
       />
 
       <ActionAuditPanel audits={audits} />

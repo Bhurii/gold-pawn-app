@@ -1,6 +1,7 @@
 import 'server-only'
 import { requirePublicEnv } from '@/lib/env'
 import { getAccessibleFundOwners } from '@/lib/fund-owner'
+import { isReservedDocumentReference, readR2DocumentKey } from '@/lib/server/r2-document-key'
 import { createAdminClient } from '@/lib/server/admin'
 import type { SessionUser } from '@/lib/server/app-session'
 
@@ -58,8 +59,9 @@ export async function openAuthorizedDocument(user: SessionUser, kind: string, id
   if (!Object.hasOwn(documents, kind) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null
 
   const { table, field, parent } = documents[kind as DocumentKind]
-  const selection = parent ? field + ', ' + parent + '!inner(fund_owner)' : field
-  const { data, error } = await createAdminClient()
+  const selection = parent ? field + ', ' + parent + '!inner(id, fund_owner)' : field
+  const supabase = createAdminClient()
+  const { data, error } = await supabase
     .from(table)
     .select(selection)
     .eq('id', id)
@@ -68,6 +70,22 @@ export async function openAuthorizedDocument(user: SessionUser, kind: string, id
   if (error) throw error
   const reference = (data as Record<string, unknown> | null)?.[field]
   if (typeof reference !== 'string') return null
+
+  if (isReservedDocumentReference(reference)) {
+    const key = readR2DocumentKey(reference)
+    if (!key || process.env.DOCUMENT_R2_READS_ENABLED !== 'true') return null
+    // This pilot can only register pawn document references. A copied key must belong to the same pawn.
+    if (parent === 'loans') return null
+    const relatedPawn = (data as { pawns?: { id: string } | { id: string }[] } | null)?.pawns
+    const pawnId = parent ? (Array.isArray(relatedPawn) ? relatedPawn[0]?.id : relatedPawn?.id) : id
+    if (!pawnId) return null
+    const { data: binding, error: bindingError } = await supabase.from('pawn_ticket_uploads')
+      .select('id').eq('object_key', key).eq('pawn_id', pawnId).not('attached_at', 'is', null).maybeSingle()
+    if (bindingError) throw bindingError
+    if (!binding) return null
+    const { getR2DocumentStorage } = await import('@/lib/server/r2-document-storage')
+    return getR2DocumentStorage().open(key)
+  }
 
   const origin = new URL(requirePublicEnv('NEXT_PUBLIC_SUPABASE_URL')).origin
   const key = legacyObjectKey(reference, origin)
