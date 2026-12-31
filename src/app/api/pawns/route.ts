@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { getAccessibleFundOwners } from '@/lib/fund-owner'
 import { createAdminClient } from '@/lib/server/admin'
 import { applyFundScopeFilter, resolveFundScope } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
@@ -31,7 +32,8 @@ export async function GET(request: NextRequest) {
   const txStatus = (url.searchParams.get('tx_status') || '').trim()
   const ownerScope = resolveFundScope(user, url.searchParams.get('owner_scope'))
 
-  const cacheKey = ['api:pawns', ownerScope, filter, search || '__empty__', id || '__empty__', txStatus || '__empty__'].join(':')
+  const accessibleFunds = getAccessibleFundOwners(user)
+  const cacheKey = ['api:pawns', accessibleFunds.join(','), ownerScope, filter, search || '__empty__', id || '__empty__', txStatus || '__empty__'].join(':')
 
   try {
     const data = await getOrSetMemoryCache(cacheKey, search ? 5000 : 15000, async () => {
@@ -73,11 +75,12 @@ export async function GET(request: NextRequest) {
         return { pawns: [], adjusted: [] }
       }
 
-      const { data: linked, error: linkedError } = await supabase
+      const linkedQuery = supabase
         .from('pawns')
         .select('id, renewed_from_id, ticket_no, amount, renewal_principal_paid')
         .in('renewed_from_id', renewedFromIds)
 
+      const { data: linked, error: linkedError } = await linkedQuery.in('fund_owner', accessibleFunds)
       if (linkedError) throw linkedError
 
       return {

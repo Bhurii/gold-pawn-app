@@ -6,9 +6,8 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(request: NextRequest) {
   const user = readSessionFromRequest(request)
-  if (!user) {
-    return NextResponse.json({ user: null }, { status: 401 })
-  }
-
-  return NextResponse.json({ user })
+  return NextResponse.json({ user }, {
+    status: user ? 200 : 401,
+    headers: { 'Cache-Control': 'private, no-store' },
+  })
 }

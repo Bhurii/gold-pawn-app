@@ -1,3 +1,4 @@
+import { documentViewUrl } from '@/lib/server/document-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
 import { getNotificationRecipientsForFundOwner } from '@/lib/fund-owner'
@@ -110,7 +111,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: txnError.message }, { status: 500 })
   }
 
-  return NextResponse.json({ transaction: txn })
+  return NextResponse.json({ transaction: txn ? { ...txn, slip_url: documentViewUrl('loan-slip', txn.id, txn.slip_url) } : null })
 }
 
 export async function PATCH(request: NextRequest) {

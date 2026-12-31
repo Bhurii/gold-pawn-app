@@ -1,9 +1,9 @@
+import 'server-only'
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
+import type { NextRequest, NextResponse } from 'next/server'
 import type { FundOwnerKey, UserRole } from '@/lib/fund-owner'
 
 export type SessionUserRole = UserRole
-
 export type SessionUser = {
   id: string
   role: SessionUserRole
@@ -13,71 +13,71 @@ export type SessionUser = {
 }
 
 type SessionPayload = {
+  version: 2
   user: SessionUser
   exp: number
 }
 
-const COOKIE_NAME = 'haanthong_session'
+export const SESSION_COOKIE_NAME = 'haanthong_session'
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14
-export const SESSION_COOKIE_NAME = COOKIE_NAME
+const SESSION_ACCOUNT_KEYS = { owner: 'tony', agent: 'louise', viewer: 'phat' } as const
 
 function getSessionSecret() {
-  return process.env.APP_SESSION_SECRET
-    || process.env.VAPID_PRIVATE_KEY_PEM
-    || process.env.SUPABASE_SERVICE_ROLE_KEY
-    || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    || 'haanthong-dev-secret'
+  const secret = process.env.APP_SESSION_SECRET
+  const otherKeys = [
+    process.env.VAPID_PRIVATE_KEY_PEM,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  ]
+  if (!secret || secret.trim() !== secret || secret.length < 32 || otherKeys.includes(secret)) return null
+  return secret
 }
 
-function toBase64Url(value: Buffer | string) {
-  const buffer = typeof value === 'string' ? Buffer.from(value, 'utf8') : value
-  return buffer.toString('base64url')
-}
-
-function fromBase64Url(value: string) {
-  return Buffer.from(value, 'base64url')
-}
-
-function sign(value: string) {
-  return createHmac('sha256', getSessionSecret()).update(value).digest('base64url')
+function sign(value: string, secret: string) {
+  return createHmac('sha256', secret).update(value).digest('base64url')
 }
 
 export function encodeSession(user: SessionUser) {
+  const secret = getSessionSecret()
+  if (!secret) throw new Error('APP_SESSION_SECRET must be a dedicated server signing secret of at least 32 characters')
   const payload: SessionPayload = {
+    version: 2,
     user,
     exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
   }
-  const encodedPayload = toBase64Url(JSON.stringify(payload))
-  const signature = sign(encodedPayload)
-  return `${encodedPayload}.${signature}`
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
+  return encoded + '.' + sign(encoded, secret)
 }
 
 export function decodeSession(value?: string | null): SessionUser | null {
   if (!value) return null
+  const secret = getSessionSecret()
+  if (!secret) return null
 
-  const [encodedPayload, signature] = value.split('.')
-  if (!encodedPayload || !signature) return null
-
-  const expected = sign(encodedPayload)
-  if (signature.length !== expected.length) return null
-  const isValid = timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-  if (!isValid) return null
+  const [encoded, signature, extra] = value.split('.')
+  if (!encoded || !signature || extra !== undefined || !/^[A-Za-z0-9_-]{43}$/.test(signature)) return null
+  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(sign(encoded, secret)))) return null
 
   try {
-    const payload = JSON.parse(fromBase64Url(encodedPayload).toString('utf8')) as SessionPayload
-    if (!payload?.user || !payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null
-    return payload.user
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload
+    if (payload?.version !== 2 || !Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null
+
+    const user = payload.user
+    if (!user || !Object.hasOwn(SESSION_ACCOUNT_KEYS, user.role) || SESSION_ACCOUNT_KEYS[user.role] !== user.user_key) return null
+    if (typeof user.id !== 'string' || !user.id || typeof user.display_name !== 'string') return null
+    if (user.auth_type !== 'pin' && (user.auth_type !== 'email' || user.role !== 'owner')) return null
+    return user
   } catch {
     return null
   }
 }
 
 export function readSessionFromRequest(request: NextRequest) {
-  return decodeSession(request.cookies.get(COOKIE_NAME)?.value)
+  return decodeSession(request.cookies.get(SESSION_COOKIE_NAME)?.value)
 }
 
 export function applySessionCookie(response: NextResponse, user: SessionUser) {
-  response.cookies.set(COOKIE_NAME, encodeSession(user), {
+  response.cookies.set(SESSION_COOKIE_NAME, encodeSession(user), {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
@@ -87,7 +87,7 @@ export function applySessionCookie(response: NextResponse, user: SessionUser) {
 }
 
 export function clearSessionCookie(response: NextResponse) {
-  response.cookies.set(COOKIE_NAME, '', {
+  response.cookies.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',

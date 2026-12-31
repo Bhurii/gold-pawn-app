@@ -7,8 +7,8 @@ import { AppUser, clearSession, fetchSession, getSession, hasFreshSession } from
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
-  const [user, setUser] = useState<AppUser | null>(() => getSession())
-  const [checking, setChecking] = useState(() => pathname !== '/login' && !getSession())
+  const [user, setUser] = useState<AppUser | null>(null)
+  const [checking, setChecking] = useState(true)
 
   useEffect(() => {
     let active = true
@@ -48,7 +48,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   async function handleLogout() {
     await clearSession()
     setUser(null)
-    router.replace('/login')
+    window.location.replace('/login')
   }
 
   if (pathname === '/login') return <>{children}</>

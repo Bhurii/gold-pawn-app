@@ -1,3 +1,4 @@
+import { documentViewUrl } from '@/lib/server/document-access'
 import { NextRequest, NextResponse } from 'next/server'
 import { createNotificationAction } from '@/lib/notification-meta'
 import { getNotificationRecipientsForFundOwner } from '@/lib/fund-owner'
@@ -87,5 +88,5 @@ export async function POST(request: NextRequest) {
   })
 
   if (paymentError) return NextResponse.json({ error: paymentError.message }, { status: 500 })
-  return NextResponse.json({ payment })
+  return NextResponse.json({ payment: payment ? { ...payment, slip_url: documentViewUrl('interest-slip', payment.id, payment.slip_url) } : null })
 }

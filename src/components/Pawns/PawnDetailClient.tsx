@@ -430,8 +430,8 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
       const transferMeta = getExpectedTransferMeta()
       if (!transferMeta) return
 
-      const slipUrl = file ? await uploadSlip(file, 'transfer') : savedTopupProof
-      if (!slipUrl) return
+      if (!file && !savedTopupProof) return
+      const slipUrl = file ? await uploadSlip(file, 'transfer') : null
       const response = await fetch('/api/pawn-workflow', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -442,6 +442,7 @@ export default function PawnDetailClient({ pawnId, initialData }: Props) {
           fund_owner: (pawn.fund_owner as FundOwnerKey) || 'tony',
           direction: transferMeta.direction,
           slip_url: slipUrl,
+          reuse_saved_proof: !file,
           amount: transferMeta.amount,
         }),
       })

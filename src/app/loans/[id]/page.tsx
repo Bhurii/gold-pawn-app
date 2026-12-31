@@ -17,9 +17,9 @@ export default async function LoanDetailPage({
   }
 
   const { id } = await params
-  const initialData = await fetchLoanDetail(id)
+  const initialData = await fetchLoanDetail(session, id)
 
-  if (!initialData.loan) {
+  if (initialData === 'forbidden' || !initialData.loan) {
     notFound()
   }
 

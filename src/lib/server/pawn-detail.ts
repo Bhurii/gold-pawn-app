@@ -1,3 +1,7 @@
+import { getAccessibleFundOwners } from '@/lib/fund-owner'
+import type { SessionUser } from '@/lib/server/app-session'
+import { documentViewUrl } from '@/lib/server/document-access'
+import { canAccessFundOwner } from '@/lib/server/fund-access'
 import { createAdminClient } from '@/lib/server/admin'
 import { selectActionAudits, type ActionAuditRow } from '@/lib/action-audit'
 
@@ -71,7 +75,7 @@ async function fetchRedemption(supabase: ReturnType<typeof createAdminClient>, p
   return { data: fallback.data ? { ...fallback.data, remark: null } : null, error: fallback.error }
 }
 
-export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
+export async function fetchPawnDetail(user: SessionUser, id: string): Promise<PawnDetailData | 'forbidden'> {
   const supabase = createAdminClient()
 
   const { data: pawn, error: pawnError } = await supabase
@@ -93,6 +97,9 @@ export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
     }
   }
 
+  if (!canAccessFundOwner(user, pawn.fund_owner)) return 'forbidden'
+  const accessibleFunds = getAccessibleFundOwners(user)
+
   const [
     { data: renewedFrom, error: renewedFromError },
     { data: renewedTo, error: renewedToError },
@@ -102,9 +109,9 @@ export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
     { data: audits, error: auditsError },
   ] = await Promise.all([
     pawn.renewed_from_id
-      ? supabase.from('pawns').select('id, ticket_no, amount, pawn_date').eq('id', pawn.renewed_from_id).maybeSingle()
+      ? supabase.from('pawns').select('id, ticket_no, amount, pawn_date').eq('id', pawn.renewed_from_id).in('fund_owner', accessibleFunds).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase.from('pawns').select('id, ticket_no, amount, renewal_principal_paid').eq('renewed_from_id', pawn.id).maybeSingle(),
+    supabase.from('pawns').select('id, ticket_no, amount, renewal_principal_paid').eq('renewed_from_id', pawn.id).in('fund_owner', accessibleFunds).maybeSingle(),
     supabase.from('interest_payments').select('id, payment_date, amount, slip_url, note').eq('pawn_id', id).order('payment_date'),
     fetchRedemption(supabase, id),
     supabase.from('transfer_slips').select('id, direction, slip_url, amount, created_at, confirmed_at').eq('pawn_id', id).order('created_at'),
@@ -115,12 +122,22 @@ export async function fetchPawnDetail(id: string): Promise<PawnDetailData> {
   if (firstError) throw firstError
 
   return {
-    pawn,
+    pawn: { ...pawn, pawn_slip_url: documentViewUrl('pawn-ticket', pawn.id, pawn.pawn_slip_url) },
     renewedFrom: renewedFrom || null,
     renewedTo: renewedTo || null,
-    interests: interests || [],
-    redemption: redemption || null,
-    transferSlips: transferSlips || [],
+    interests: (interests || []).map(payment => ({
+      ...payment,
+      slip_url: documentViewUrl('interest-slip', payment.id, payment.slip_url),
+    })),
+    redemption: redemption ? {
+      ...redemption,
+      pawn_slip_url: documentViewUrl('redemption-ticket', redemption.id, redemption.pawn_slip_url),
+      transfer_slip_url: documentViewUrl('redemption-transfer', redemption.id, redemption.transfer_slip_url),
+    } : null,
+    transferSlips: (transferSlips || []).map(proof => ({
+      ...proof,
+      slip_url: documentViewUrl('transfer-slip', proof.id, proof.slip_url),
+    })),
     audits: audits || [],
   }
 }

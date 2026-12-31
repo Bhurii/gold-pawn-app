@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { documentViewUrl } from '@/lib/server/document-access'
 import { createAdminClient } from '@/lib/server/admin'
 import { canAccessFundOwner } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
@@ -85,8 +86,8 @@ export async function GET(
         status: redemption.status,
         is_rollover: isRollover,
         remark: redemption.remark,
-        pawn_slip_url: redemption.pawn_slip_url,
-        transfer_slip_url: redemption.transfer_slip_url,
+        pawn_slip_url: documentViewUrl('redemption-ticket', redemption.id, redemption.pawn_slip_url),
+        transfer_slip_url: documentViewUrl('redemption-transfer', redemption.id, redemption.transfer_slip_url),
       },
       pawn: {
         id: pawn.id,
@@ -94,7 +95,7 @@ export async function GET(
         amount: pawn.amount,
         fund_owner: pawn.fund_owner,
       },
-    })
+    }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load redemption detail' }, { status: 500 })
   }

@@ -48,7 +48,7 @@ async function getAuthorizedPawn(
 ) {
   const { data, error } = await supabase
     .from('pawns')
-    .select('id, ticket_no, fund_owner')
+    .select('id, ticket_no, fund_owner, renewed_from_id, renewal_principal_paid')
     .eq('id', pawnId)
     .maybeSingle()
 
@@ -285,9 +285,28 @@ export async function POST(request: NextRequest) {
       const ticketNo = pawn.ticket_no
       const fundOwner = pawn.fund_owner as FundOwnerKey
       const direction = body.direction === 'mom_to_me' ? 'mom_to_me' : 'me_to_mom'
-      const slipUrl = action === 'confirm_transfer' ? ensureString(body.slip_url, 'Missing slip_url') : null
       const transferAmount = action === 'confirm_transfer' ? ensureNumber(body.amount, 'Invalid amount') : null
       if (transferAmount !== null && transferAmount < 0) return badRequest('Invalid amount')
+
+      let slipUrl: string | null = null
+      if (action === 'confirm_transfer') {
+        if (body.reuse_saved_proof === true) {
+          if (!pawn.renewed_from_id || Number(pawn.renewal_principal_paid) >= 0 || direction !== 'mom_to_me'
+              || transferAmount !== -Number(pawn.renewal_principal_paid)) return badRequest('Invalid saved top-up proof')
+          const { data: proof, error: proofError } = await supabase
+            .from('transfer_slips')
+            .select('slip_url')
+            .eq('pawn_id', pawnId)
+            .eq('direction', direction)
+            .eq('amount', transferAmount)
+            .maybeSingle()
+          if (proofError) throw proofError
+          if (!proof?.slip_url) return NextResponse.json({ error: 'Saved top-up proof not found' }, { status: 409 })
+          slipUrl = proof.slip_url
+        } else {
+          slipUrl = ensureString(body.slip_url, 'Missing slip_url')
+        }
+      }
 
       const message = action === 'confirm_transfer'
         ? `อัปสลิปโอนเงินแล้ว ตั๋ว #${ticketNo}`

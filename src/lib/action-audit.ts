@@ -19,6 +19,13 @@ export type ActionAuditRow = {
   created_at: string
 }
 
+const DISPLAY_FIELDS = ['amount', 'ticket_no', 'payment_date', 'pawn_date', 'transaction_date', 'fund_owner', 'note', 'notes']
+
+function auditDisplayData(snapshot: Record<string, unknown> | null) {
+  if (!snapshot) return null
+  return Object.fromEntries(DISPLAY_FIELDS.filter(field => Object.hasOwn(snapshot, field)).map(field => [field, snapshot[field]]))
+}
+
 type InsertAuditPayload = Omit<ActionAuditRow, 'id' | 'created_at'>
 
 function isMissingAuditTableError(error: unknown) {
@@ -53,5 +60,12 @@ export async function selectActionAudits(
     return { data: [] as ActionAuditRow[], error: null }
   }
 
-  return result as { data: ActionAuditRow[] | null; error: unknown }
+  return {
+    data: (result.data as ActionAuditRow[] | null)?.map(audit => ({
+      ...audit,
+      before_data: auditDisplayData(audit.before_data),
+      after_data: auditDisplayData(audit.after_data),
+    })) ?? null,
+    error: result.error,
+  }
 }

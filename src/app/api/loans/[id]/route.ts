@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchLoanDetail } from '@/lib/server/loan-detail'
-import { canAccessFundOwner } from '@/lib/server/fund-access'
 import { readSessionFromRequest } from '@/lib/server/app-session'
 
 export const runtime = 'nodejs'
@@ -17,14 +16,14 @@ export async function GET(
 
   const { id } = await context.params
   try {
-    const data = await fetchLoanDetail(id)
+    const data = await fetchLoanDetail(user, id)
+    if (data === 'forbidden') {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
     if (!data.loan) {
       return NextResponse.json({ loan: null }, { status: 404 })
     }
-    if (!canAccessFundOwner(user, data.loan.fund_owner)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-    return NextResponse.json(data)
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to load loan detail' }, { status: 500 })
   }

@@ -1,3 +1,6 @@
+import type { SessionUser } from '@/lib/server/app-session'
+import { documentViewUrl } from '@/lib/server/document-access'
+import { canAccessFundOwner } from '@/lib/server/fund-access'
 import { createAdminClient } from '@/lib/server/admin'
 import { selectActionAudits, type ActionAuditRow } from '@/lib/action-audit'
 
@@ -27,7 +30,7 @@ export type LoanDetailData = {
   audits: ActionAuditRow[]
 }
 
-export async function fetchLoanDetail(id: string): Promise<LoanDetailData> {
+export async function fetchLoanDetail(user: SessionUser, id: string): Promise<LoanDetailData | 'forbidden'> {
   const supabase = createAdminClient()
 
   const { data: loan, error: loanError } = await supabase
@@ -40,6 +43,8 @@ export async function fetchLoanDetail(id: string): Promise<LoanDetailData> {
   if (!loan) {
     return { loan: null, txns: [], audits: [] }
   }
+
+  if (!canAccessFundOwner(user, loan.fund_owner)) return 'forbidden'
 
   const [
     { data: txns, error: txnError },
@@ -57,7 +62,7 @@ export async function fetchLoanDetail(id: string): Promise<LoanDetailData> {
 
   return {
     loan,
-    txns: txns || [],
+    txns: (txns || []).map(txn => ({ ...txn, slip_url: documentViewUrl('loan-slip', txn.id, txn.slip_url) })),
     audits: audits || [],
   }
 }

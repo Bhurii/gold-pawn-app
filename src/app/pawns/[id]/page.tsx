@@ -17,9 +17,9 @@ export default async function PawnDetailPage({
   }
 
   const { id } = await params
-  const initialData = await fetchPawnDetail(id)
+  const initialData = await fetchPawnDetail(session, id)
 
-  if (!initialData.pawn) {
+  if (initialData === 'forbidden' || !initialData.pawn) {
     notFound()
   }
 

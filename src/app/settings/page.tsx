@@ -286,7 +286,7 @@ export default function SettingsPage() {
 
   async function handleLogout() {
     await clearSession()
-    router.replace('/login')
+    window.location.replace('/login')
   }
 
   if (loading) {

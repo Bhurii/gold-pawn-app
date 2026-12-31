@@ -52,7 +52,7 @@ export default function Login() {
       return
     }
 
-    if (result.user) router.replace('/')
+    if (result.user) window.location.replace('/')
   }
 
   async function handleOwnerPasswordLogin() {
@@ -65,7 +65,7 @@ export default function Login() {
       return
     }
 
-    if (result.user) router.replace('/settings')
+    if (result.user) window.location.replace('/settings')
   }
 
   const showOwnerPin = mode === 'owner' && ownerHasPin !== false
